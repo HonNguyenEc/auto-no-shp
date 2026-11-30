@@ -30,7 +30,7 @@ Kết quả từng lần (HTTP status, body Shopee trả về) được log ở 
 
 Nút ở cách 2 được tìm theo chữ, phải khớp nguyên vẹn: `Kết thúc`, `Kết thúc live`, `Kết thúc phát trực tiếp`, `End live`… Shopee đổi chữ thì sửa `END_RX` / `CONFIRM_RX` trong `src/background/live/end-live.js`.
 
-## Sản phẩm phiên live (cho pin)
+## Sản phẩm phiên live và pin
 
 Bấm **Lấy danh sách** trong thẻ "Live trên Shopee". Extension gọi trong tab trang live (cùng cách với kết thúc live, xem `src/background/live/page-api.js`):
 
@@ -39,11 +39,29 @@ GET https://live.shopee.vn/webapi/v1/session/<id>/host/items?visible=true&offset
 ```
 
 - Lấy theo trang 1000 sản phẩm, tối đa 10 trang.
-- Mỗi sản phẩm được chuẩn hoá thành `{ itemId, shopId, name, image, price, stock, position, raw }` (`raw` là object gốc của Shopee), lưu ở `chrome.storage.local` khoá `liveItems` cho bước pin.
-- Popup hiện danh sách lần lấy gần nhất, tìm được theo tên hoặc item ID.
+- Mỗi sản phẩm được chuẩn hoá thành `{ itemId, shopId, name, image, price, stock, position, raw }`, lưu ở `chrome.storage.local` khoá `liveItems`. `raw` là object gốc Shopee trả về (`id` = số thứ tự trong giỏ, `item_id`, `name`, `image`, `price_min` tính bằng VND, `item_basic`, `models`…), giữ nguyên để pin.
+- Popup hiện danh sách lần lấy gần nhất (tên, item ID, giá, tồn kho), tìm được theo tên hoặc item ID.
 - Chưa gửi về BE: BE chưa có endpoint nhận danh sách sản phẩm của shop không dùng Open API.
 
-Shape response chưa có tài liệu nên code đoán theo các key hay gặp (`data.items`, `item_id`, `name`, `image`…). Lần lấy đầu, console service worker log `[live-items] trang đầu` kèm một sản phẩm mẫu; nếu tên hay ID trống thì sửa `normalize` trong `src/background/live/live-items.js`.
+Bấm **Ghim** ở một sản phẩm để pin lên live, cũng gọi trong tab trang live như trang tự làm:
+
+```
+POST https://live.shopee.vn/webapi/v1/session/<id>/show
+body: { "item": "<JSON string của object raw>" }
+```
+
+Extension kiểm tra danh sách đã lưu thuộc đúng phiên đang mở ở tab live; khác phiên thì báo lấy lại danh sách. Kết quả log ở console service worker với tiền tố `[live-pin]`.
+
+### Pin theo BE
+
+Với phiên chatroom (manual), BE vẫn chấm bình luận và quyết định pin sản phẩm nào (AutoPinWorker), nhưng không gọi được API pin của Shopee. BE lưu quyết định thành **tín hiệu pin** (Redis, giữ 30s, key riêng; tín hiệu video cho app OBS vẫn như cũ), extension đọc rồi pin trên trang live:
+
+1. Khi bật **Pin theo BE** (mặc định bật), đã đăng nhập, đã chọn brand và có tab trang live `live.shopee.vn/pc/live?session=…`: service worker gọi `GET /brands/{brand_id}/livestream/pin-signal` mỗi 2s (204 = không có gì). Lỗi thì giãn ra 15s.
+2. Có tín hiệu `{ item_id, chat_room_id, created_at }`: bỏ nếu cũ hơn 30s; tìm tab đang phát **đúng** `chat_room_id` (không thấy thì không pin, tránh pin nhầm shop).
+3. Pin như nút **Ghim** (`POST /show`). Chưa có danh sách sản phẩm của phiên, hoặc sản phẩm chưa có trong danh sách, thì tự lấy lại danh sách trước.
+4. Kết quả hiện dưới công tắc trong popup và log `[pin-auto]` / `[live-pin]` ở console service worker.
+
+Vòng poll chạy trong service worker (không phụ thuộc tab live có đang được xem hay không); alarm 30s và sự kiện mở tab live khởi động lại vòng poll nếu Chrome tắt service worker. Cần bản backend có endpoint `pin-signal`.
 
 ## Tự lấy ChatroomID
 
@@ -89,6 +107,7 @@ Extension gửi chatroom của bất kỳ trang live Shopee nào đang mở cho 
 | Gửi ChatroomID | `POST /brands/{brand_id}/livestream/start_manual_session` `{chat_room_id}` |
 | Dừng thu | `POST /brands/{brand_id}/livestream/end_manual_session` |
 | Gắn chatroom (brand ưu tiên chatroom) | `POST /brands/{brand_id}/livestream/attach_chatroom` `{chat_room_id}` |
+| Tín hiệu pin (phiên chatroom) | `GET /brands/{brand_id}/livestream/pin-signal` → `{item_id, chat_room_id, created_at}` hoặc 204 |
 
 Thêm backend mới: sửa `BACKENDS` trong `src/shared/config.js` và thêm host vào `host_permissions` của `manifest.json`.
 
@@ -110,13 +129,16 @@ src/
       brand-api.js
       schedule-api.js
       manual-session-api.js
+      pin-signal-api.js    đọc tín hiệu pin của BE
     auto/
       chatroom-auto.js     alarm 30s: tự gửi ChatroomID của tab live đang mở (attach_chatroom)
+      pin-signal-auto.js   poll 2s tín hiệu pin của BE rồi pin trên trang live
       live-end-auto.js     tắt live: tới giờ kết thúc của lịch, hoặc BE yêu cầu (ended_chat_room_id)
     live/
       page-api.js          gọi webapi live.shopee.vn ngay trong tab live
       end-live.js          kết thúc live (API của trang, không được thì bấm nút)
-      live-items.js        danh sách sản phẩm phiên live cho pin
+      live-items.js        danh sách sản phẩm phiên live
+      live-pin.js          pin sản phẩm lên live (POST /show)
     capture/
       chatroom.js          bắt ChatroomID bằng webRequest, đọc Resource Timing của trang
       page-capture.js      cookie + ChatroomID của tab hiện tại
