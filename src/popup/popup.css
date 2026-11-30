@@ -85,6 +85,9 @@ button.link { border: 0; background: none; color: var(--muted); text-decoration:
 .msg.ok { color: var(--ok); }
 
 .items { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.pin-auto { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.pin-auto small.error { color: var(--danger); }
+.pin-auto small.ok { color: var(--ok); }
 .items input[type=search] { width: 100%; margin: 6px 0; }
 .items-list { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; }
 .items-list li { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-top: 1px solid var(--border); }

@@ -76,9 +76,53 @@ async function fetchItems() {
   }
 }
 
+// ------------------------------------------------------------ pin theo BE
+function renderPinAuto({ enabled, report }) {
+  $("pin-auto-toggle").checked = Boolean(enabled);
+  const status = $("pin-auto-status");
+  if (!enabled) {
+    status.textContent = "Đang tắt: BE quyết định pin nhưng extension không pin.";
+    status.className = "muted";
+    return;
+  }
+  if (!report) {
+    status.textContent = "Đang chờ BE (mỗi 2s khi có tab trang live mở).";
+    status.className = "muted";
+    return;
+  }
+  if (report.ok && report.itemId && report.itemId !== pinnedId) {
+    pinnedId = report.itemId;
+    render();
+  }
+  const at = new Date(report.at).toLocaleTimeString("vi-VN");
+  const what = report.name || report.itemId || "";
+  status.textContent = report.ok
+    ? `${at} · Đã ghim: ${what} (${report.detail})`
+    : `${at} · ${what ? `${what}: ` : ""}${report.detail}`;
+  status.className = report.ok ? "ok" : "error";
+}
+
+async function loadPinAuto() {
+  try {
+    renderPinAuto(await call(MSG.PIN_AUTO_GET));
+  } catch {
+    // service worker chưa sẵn sàng: bỏ qua, lần mở popup sau sẽ hiện
+  }
+}
+
 export function bindProducts() {
   $("items-fetch-btn").addEventListener("click", fetchItems);
   $("items-search").addEventListener("input", render);
+  $("pin-auto-toggle").addEventListener("change", async (e) => {
+    await call(MSG.PIN_AUTO_SET, { enabled: e.target.checked });
+    await loadPinAuto();
+  });
+  // Pin theo BE chạy nền: cập nhật kết quả và danh sách khi service worker ghi lại.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local") return;
+    if (changes.pinReport) loadPinAuto();
+    if (changes.liveItems) loadCachedProducts();
+  });
 }
 
 export async function loadCachedProducts() {
@@ -88,4 +132,5 @@ export async function loadCachedProducts() {
     cached = null;
   }
   render();
+  await loadPinAuto();
 }

@@ -11,6 +11,16 @@ const KEY_AUTO_ENDED = "autoEnded";
 // liveItems: { sessionId, fetchedAt, products: [{ itemId, shopId, name, image, ... }] }
 // — danh sách sản phẩm lấy lần gần nhất từ trang live, dùng cho pin.
 const KEY_LIVE_ITEMS = "liveItems";
+// pinReport: lần pin theo BE gần nhất { brandId, itemId, name, ok, detail, at } (hiện ở popup).
+const KEY_PIN_REPORT = "pinReport";
+
+export async function getPinReport() {
+  return (await chrome.storage.local.get(KEY_PIN_REPORT))[KEY_PIN_REPORT] || null;
+}
+
+export async function setPinReport(report) {
+  await chrome.storage.local.set({ [KEY_PIN_REPORT]: { ...report, at: new Date().toISOString() } });
+}
 
 export async function getLiveItems() {
   return (await chrome.storage.local.get(KEY_LIVE_ITEMS))[KEY_LIVE_ITEMS] || null;
@@ -40,7 +50,7 @@ export async function clearSession() {
 
 export async function getPrefs() {
   const prefs = (await chrome.storage.local.get(KEY_PREFS))[KEY_PREFS] || {};
-  return { backendUrl: DEFAULT_BACKEND_URL, brandId: "", autoChatroom: true, ...prefs };
+  return { backendUrl: DEFAULT_BACKEND_URL, brandId: "", autoChatroom: true, autoPin: true, ...prefs };
 }
 
 export async function setPrefs(partial) {

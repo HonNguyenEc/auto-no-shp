@@ -1,6 +1,6 @@
 import { CHATROOM_WAIT_MS } from "../shared/config.js";
 import { MSG } from "../shared/messages.js";
-import { getAutoReport, getPrefs, getSession, setPrefs } from "../shared/storage.js";
+import { getAutoReport, getPinReport, getPrefs, getSession, setPrefs } from "../shared/storage.js";
 import { login, logout } from "./api/auth-api.js";
 import { listBrandOptions } from "./api/brand-api.js";
 import {
@@ -13,6 +13,7 @@ import { listSchedules } from "./api/schedule-api.js";
 import { endLive, findEndLiveTarget } from "./live/end-live.js";
 import { fetchLiveItems, getCachedLiveItems } from "./live/live-items.js";
 import { pinLiveItem } from "./live/live-pin.js";
+import { ensurePinLoop } from "./auto/pin-signal-auto.js";
 import { runAutoOnce } from "./auto/chatroom-auto.js";
 import { markChatroomEnded } from "./auto/live-end-auto.js";
 import { getTabChatroom } from "./capture/chatroom.js";
@@ -52,6 +53,14 @@ export const handlers = {
   [MSG.LIVE_ITEMS_FETCH]: () => fetchLiveItems(),
 
   [MSG.LIVE_ITEM_PIN]: ({ itemId }) => pinLiveItem(itemId),
+
+  [MSG.PIN_AUTO_GET]: async () => ({ enabled: (await getPrefs()).autoPin, report: await getPinReport() }),
+
+  [MSG.PIN_AUTO_SET]: async ({ enabled }) => {
+    await setPrefs({ autoPin: Boolean(enabled) });
+    if (enabled) ensurePinLoop(); // không chờ: vòng poll chạy nền
+    return { enabled: Boolean(enabled) };
+  },
 
   [MSG.LIST_BRANDS]: () => listBrandOptions(),
 

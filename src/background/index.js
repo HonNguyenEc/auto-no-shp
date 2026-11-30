@@ -1,10 +1,12 @@
 import { ERR_AUTH_EXPIRED, MSG } from "../shared/messages.js";
 import { registerChatroomAuto } from "./auto/chatroom-auto.js";
+import { registerPinSignalAuto } from "./auto/pin-signal-auto.js";
 import { registerChatroomCapture } from "./capture/chatroom.js";
 import { handlers } from "./handlers.js";
 
 registerChatroomCapture();
 registerChatroomAuto();
+registerPinSignalAuto();
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   const handler = handlers[msg?.type];

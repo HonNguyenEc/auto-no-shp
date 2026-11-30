@@ -38,6 +38,14 @@ export const LIVE_ITEMS_PATH = (sessionId, offset, limit) =>
 //   POST https://live.shopee.vn/webapi/v1/session/<id>/show   body { item: "<JSON string của sản phẩm>" }
 export const LIVE_SHOW_PATH = (sessionId) => `/webapi/v1/session/${encodeURIComponent(sessionId)}/show`;
 
+// Pin theo BE: BE (phiên chatroom) quyết định pin sản phẩm nào, extension đọc
+// GET /brands/{brand_id}/livestream/pin-signal rồi pin trên trang live.
+export const PIN_POLL_MS = 2000;
+export const PIN_ERROR_BACKOFF_MS = 15000;
+export const PIN_ALARM = "pin-signal";
+// Tín hiệu cũ hơn ngưỡng này thì bỏ (BE giữ tối đa 30s).
+export const PIN_SIGNAL_MAX_AGE_MS = 30000;
+
 // Tự lấy ChatroomID (BE bật đọc bình luận qua chatroom cho brand).
 export const AUTO_ALARM = "auto-chatroom";
 export const AUTO_PERIOD_MINUTES = 0.5; // Chrome cho phép tối thiểu 30s
