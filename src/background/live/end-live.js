@@ -14,37 +14,10 @@ import {
   LIVE_END_WAIT_MS,
   LIVE_TAB_PATTERN,
 } from "../../shared/config.js";
+import { callLivePage, sessionIdOf, shopeeError, shopeeOk } from "./page-api.js";
 
 // ------------------------------------------------------------ chạy trong trang
-// Các hàm dưới được chèn vào trang (chrome.scripting) nên phải tự chứa mọi thứ.
-
-async function pageCallEndApi(path) {
-  const cookie = (name) => {
-    const m = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
-    return m ? decodeURIComponent(m[1]) : "";
-  };
-  const deviceId = cookie("LIVE_STREAMING_UUID_KEY") || cookie("SPC_F");
-  try {
-    const res = await fetch(path, {
-      method: "POST",
-      credentials: "include",
-      headers: {
-        accept: "application/json, text/plain, */*",
-        "client-info": `platform=9;device_id=${deviceId};language=vi`,
-      },
-    });
-    const text = await res.text();
-    let body = null;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      body = text.slice(0, 300);
-    }
-    return { status: res.status, body };
-  } catch (e) {
-    return { status: 0, body: String(e) };
-  }
-}
+// Hàm dưới được chèn vào trang (chrome.scripting) nên phải tự chứa mọi thứ.
 
 // Tìm (dryRun) hoặc bấm nút "Kết thúc" + nút xác nhận. Chữ phải khớp nguyên vẹn.
 async function pageClickEnd(dryRun) {
@@ -98,23 +71,6 @@ async function pageClickEnd(dryRun) {
 
 // ------------------------------------------------------------ service worker
 
-// Shopee webapi trả { err_code, err_msg, data } (có nơi dùng `code`/`msg`).
-function shopeeOk({ status, body }) {
-  if (status !== 200) return false;
-  if (!body || typeof body !== "object") return true;
-  const code = body.err_code ?? body.code ?? body.error ?? 0;
-  return code === 0;
-}
-
-function shopeeError({ status, body }) {
-  if (body && typeof body === "object") {
-    const code = body.err_code ?? body.code ?? body.error;
-    const msg = body.err_msg ?? body.msg ?? body.message ?? "";
-    return `HTTP ${status}${code !== undefined ? `, code ${code}` : ""}${msg ? `: ${msg}` : ""}`;
-  }
-  return `HTTP ${status}${body ? `: ${body}` : ""}`;
-}
-
 // Chờ request /end của tab (do API hay do bấm nút) hoàn tất. → HTTP status | null
 function watchEndRequest(tabId, timeoutMs) {
   return new Promise((resolve) => {
@@ -131,14 +87,6 @@ function watchEndRequest(tabId, timeoutMs) {
     chrome.webRequest.onCompleted.addListener(onCompleted, filter);
     chrome.webRequest.onErrorOccurred.addListener(onError, filter);
   });
-}
-
-function sessionIdOf(url) {
-  try {
-    return new URL(url).searchParams.get("session") || "";
-  } catch {
-    return "";
-  }
 }
 
 async function findButton(tabId) {
@@ -177,13 +125,7 @@ export async function endLive({ tabId, sessionId, frameId }) {
   let apiDetail = "";
 
   if (sessionId) {
-    const [res] = await chrome.scripting.executeScript({
-      target: { tabId },
-      world: "MAIN",
-      func: pageCallEndApi,
-      args: [LIVE_END_PATH(sessionId)],
-    });
-    const api = res?.result || { status: 0, body: "Không chạy được trong trang" };
+    const api = await callLivePage(tabId, LIVE_END_PATH(sessionId), "POST");
     console.log("[end-live] api", { tabId, sessionId, status: api.status, body: api.body });
     if (shopeeOk(api)) return { ended: true, method: "api", sessionId, detail: shopeeError(api) };
     apiDetail = shopeeError(api);
