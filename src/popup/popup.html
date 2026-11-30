@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>Livestream Connector</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <!-- Đăng nhập -->
+  <section id="login-view" hidden>
+    <h1>Đăng nhập</h1>
+    <form id="login-form" class="stack">
+      <label>Backend
+        <select id="backend-select"></select>
+      </label>
+      <label>Email shop
+        <input id="email" type="email" autocomplete="username" required>
+      </label>
+      <label>Mật khẩu hoặc App key
+        <input id="password" type="password" autocomplete="current-password" required>
+      </label>
+      <button id="login-btn" type="submit" class="primary">Đăng nhập</button>
+      <p id="login-error" class="msg error"></p>
+    </form>
+    <p class="hint">Dùng App key để chạy song song với app trên máy vận hành: đăng nhập ở đây không làm app bị đăng xuất.</p>
+  </section>
+
+  <!-- Sau khi đăng nhập -->
+  <section id="main-view" hidden>
+    <header class="topbar">
+      <div>
+        <strong id="user-name"></strong>
+        <small id="user-meta" class="muted"></small>
+      </div>
+      <button id="logout-btn" class="link">Đăng xuất</button>
+    </header>
+
+    <label class="row">Brand
+      <select id="brand-select"></select>
+    </label>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Lịch live</h2>
+        <input id="schedule-date" type="date">
+      </div>
+      <ul id="schedule-list" class="schedules"></ul>
+      <p id="schedule-msg" class="msg"></p>
+    </section>
+
+    <section class="card">
+      <h2>Chatroom</h2>
+      <dl id="manual-status" class="kv"></dl>
+      <dl id="capture-result" class="kv"></dl>
+      <div class="actions">
+        <button id="capture-btn">Lấy ChatroomID</button>
+        <button id="push-btn" class="primary" disabled>Gửi về BE</button>
+      </div>
+      <button id="end-btn" class="danger" hidden>Dừng thu bình luận</button>
+      <p id="chat-msg" class="msg"></p>
+    </section>
+
+    <section class="card">
+      <h2>Live trên Shopee</h2>
+      <button id="end-live-btn" class="danger">Kết thúc live</button>
+      <p id="end-live-msg" class="msg"></p>
+      <p class="hint">Cần mở tab trang live Shopee (live.shopee.vn/pc/live?session=…). Extension gọi API kết thúc của trang ngay trong tab đó; Shopee từ chối thì tự bấm nút "Kết thúc". Bấm lần đầu để tìm phiên, bấm lần hai mới kết thúc.</p>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Tự lấy ChatroomID</h2>
+        <label class="toggle"><input id="auto-toggle" type="checkbox"> Bật</label>
+      </div>
+      <dl id="auto-status" class="kv"></dl>
+      <button id="auto-run-btn">Kiểm tra ngay</button>
+      <p class="hint">Chạy khi BE bật đọc bình luận qua chatroom cho brand. Mỗi 30s extension lấy ChatroomID từ tab trang live Shopee đang mở và gửi về BE, không cần lịch live. Khi admin bấm kết thúc (hoặc lịch tới giờ kết thúc), BE báo về và extension tắt live đó. Chỉ mở trang live của đúng shop đang chọn.</p>
+    </section>
+  </section>
+
+  <script type="module" src="index.js"></script>
+</body>
+</html>
