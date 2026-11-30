@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Livestream Connector",
+  "version": "0.5.0",
+  "description": "Đăng nhập auto_lives, xem lịch live và gửi ChatroomID của trang Shopee Live về backend.",
+  "permissions": ["cookies", "webRequest", "tabs", "scripting", "storage", "alarms"],
+  "host_permissions": [
+    "*://*.shopee.vn/*",
+    "https://auto-live-backend.ecentric.vn/*",
+    "https://auto-live-backend-dev.ecentric.vn/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "src/background/index.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Livestream Connector",
+    "default_popup": "src/popup/popup.html"
+  }
+}

@@ -1,0 +1,39 @@
+// Backend auto_lives. Thêm môi trường mới thì thêm cả host vào host_permissions trong manifest.json.
+export const BACKENDS = [
+  { label: "Production", url: "https://auto-live-backend.ecentric.vn" },
+  { label: "Dev", url: "https://auto-live-backend-dev.ecentric.vn" },
+  { label: "Local :8000", url: "http://localhost:8000" },
+  { label: "Local :8006", url: "http://localhost:8006" },
+];
+export const DEFAULT_BACKEND_URL = BACKENDS[0].url;
+
+export const API_PREFIX = "/api/v1";
+export const REQUEST_TIMEOUT_MS = 30000;
+
+export const TIMEZONE = "Asia/Ho_Chi_Minh";
+export const SCHEDULE_PAGE_SIZE = 100;
+
+// ChatroomID nằm trong URL API comment mà trang live tự gọi:
+//   https://chatroom-live.shopee.vn/api/v1/fetch/chatroom/<SPIM-...>/message
+export const CHATROOM_URL_PATTERN = "*://chatroom-live.shopee.vn/*";
+export const CHATROOM_RX = /\/chatroom\/([^/?#]+)\/message/;
+export const CHATROOM_WAIT_MS = 15000;
+export const SHOPEE_PAGE_RX = /^https?:\/\/([^/]+\.)?shopee\.vn\//;
+
+// Kết thúc live: trang live.shopee.vn/pc/live?session=<id> gọi
+//   POST https://live.shopee.vn/webapi/v1/session/<id>/end
+export const LIVE_TAB_PATTERN = "*://live.shopee.vn/*";
+export const LIVE_END_PATH = (sessionId) => `/webapi/v1/session/${encodeURIComponent(sessionId)}/end`;
+export const LIVE_END_URL_PATTERN = "*://live.shopee.vn/webapi/v1/session/*/end";
+export const LIVE_END_WAIT_MS = 15000;
+
+// Tự lấy ChatroomID (BE bật đọc bình luận qua chatroom cho brand).
+export const AUTO_ALARM = "auto-chatroom";
+export const AUTO_PERIOD_MINUTES = 0.5; // Chrome cho phép tối thiểu 30s
+// ChatroomID chỉ dùng khi trang vẫn đang gọi API bình luận gần đây.
+export const AUTO_CAPTURE_MAX_AGE_MS = 60000;
+
+// Kết thúc live khi BE yêu cầu (ended_chat_room_id): số lần thử, mỗi lần một vòng 30s.
+export const AUTO_END_MAX_ATTEMPTS = 3;
+// Giữ dấu "đã kết thúc" của chatroom bấy lâu rồi xoá.
+export const AUTO_ENDED_KEEP_MS = 2 * 24 * 3600000;
