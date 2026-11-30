@@ -42,20 +42,14 @@ Khi BE cho phép và thẻ **Tự lấy ChatroomID** đang bật (mặc định 
 1. Lấy ChatroomID mà một tab Shopee còn mở vẫn đang gọi trong 60s gần nhất, nên **trang live Shopee có phần bình luận phải đang mở** trong trình duyệt này.
 2. Nếu BE chưa đọc chatroom đó thì gọi `attach_chatroom`: BE mở (hoặc thay) phiên manual; với `IS_API_SHP=true` và có phiên API đang live thì gắn chatroom vào phiên API.
 
-### Tự kết thúc live khi BE yêu cầu
+### Tự kết thúc live
 
-BE quyết định lúc kết thúc. Với shop chạy luồng manual, BE đóng phiên manual và ghi `ended_chat_room_id` (trả trong `manual_session_status`) khi:
+Cùng vòng 30s, extension tắt live Shopee của phiên manual BE đang thu, trong tab đang phát đúng chatroom đó (như nút **Kết thúc live**: API của trang, không được thì bấm nút trên trang; thử tối đa 3 lần). Hai lý do:
 
-- admin bấm **End now** trên lịch live, hoặc lịch tới giờ kết thúc (bước `end_live_session` của pipeline);
-- admin / app gọi `end_manual_session` (**Dừng thu bình luận**).
+1. **Chính: tới giờ kết thúc của lịch.** Một lịch Shopee hôm nay của brand vừa qua `expected_live_at` + `duration_minutes` (trễ tối đa 30 phút; bỏ qua lịch `cancelled`). Tắt xong thì gọi `end_manual_session` để BE dừng thu.
+2. **Lệnh từ BE: admin bấm kết thúc.** BE đóng phiên manual và trả `ended_chat_room_id` trong `manual_session_status` khi admin bấm **End now** trên lịch, gọi `end_manual_session` (**Dừng thu bình luận**), hoặc pipeline lịch chạy bước kết thúc. Extension tắt live ngay ở vòng kế tiếp.
 
-Cùng vòng 30s, thấy `ended_chat_room_id` thì extension:
-
-1. Tìm tab đang phát đúng chatroom đó, lấy `session` từ URL tab.
-2. Kết thúc live như nút **Kết thúc live** (API của trang, không được thì bấm nút trên trang), thử tối đa 3 lần.
-3. Ghi nhớ chatroom đó; BE cũng từ chối `attach_chatroom` với chatroom đã kết thúc (409), nên không bị gửi lại.
-
-Phiên manual tự dừng vì chatroom lỗi kéo dài (safety net của worker) **không** tắt live. Log ở console service worker với tiền tố `[auto-end]`.
+Mỗi chatroom chỉ tắt một lần và không bị gửi lại về BE (BE cũng trả 409 cho `attach_chatroom` với chatroom đã kết thúc). Phiên manual tự dừng vì chatroom lỗi kéo dài (safety net của worker) **không** tắt live. Log ở console service worker với tiền tố `[auto-end]`.
 
 Extension gửi chatroom của bất kỳ trang live Shopee nào đang mở cho brand đang chọn, nên chỉ mở trang live của đúng shop đó. Nút **Gửi về BE** cũng gọi `attach_chatroom` khi BE cho phép.
 
@@ -103,7 +97,7 @@ src/
       manual-session-api.js
     auto/
       chatroom-auto.js     alarm 30s: tự gửi ChatroomID của tab live đang mở (attach_chatroom)
-      live-end-auto.js     BE báo đã kết thúc (ended_chat_room_id) thì tắt live đó (end-live.js)
+      live-end-auto.js     tắt live: tới giờ kết thúc của lịch, hoặc BE yêu cầu (ended_chat_room_id)
     live/
       end-live.js          kết thúc live bằng cách bấm nút trên trang Shopee
     capture/

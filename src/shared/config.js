@@ -33,7 +33,13 @@ export const AUTO_PERIOD_MINUTES = 0.5; // Chrome cho phép tối thiểu 30s
 // ChatroomID chỉ dùng khi trang vẫn đang gọi API bình luận gần đây.
 export const AUTO_CAPTURE_MAX_AGE_MS = 60000;
 
-// Kết thúc live khi BE yêu cầu (ended_chat_room_id): số lần thử, mỗi lần một vòng 30s.
+// Tắt live: chính là tới giờ kết thúc của lịch; phụ là lệnh từ BE (ended_chat_room_id).
+export const PLATFORM_SHOPEE = "shopee";
+export const AUTO_SCHEDULE_CACHE_MS = 5 * 60000;
+// Quá giờ kết thúc bấy lâu mà chưa tắt được thì thôi, để người vận hành tự xử lý.
+export const AUTO_END_MAX_LATE_MS = 30 * 60000;
+export const AUTO_SKIP_END_STATUSES = ["cancelled"];
+// Số lần thử tắt một live, mỗi lần một vòng 30s.
 export const AUTO_END_MAX_ATTEMPTS = 3;
 // Giữ dấu "đã kết thúc" của chatroom bấy lâu rồi xoá.
 export const AUTO_ENDED_KEEP_MS = 2 * 24 * 3600000;
