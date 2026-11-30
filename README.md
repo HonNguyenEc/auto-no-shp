@@ -30,6 +30,21 @@ Kết quả từng lần (HTTP status, body Shopee trả về) được log ở 
 
 Nút ở cách 2 được tìm theo chữ, phải khớp nguyên vẹn: `Kết thúc`, `Kết thúc live`, `Kết thúc phát trực tiếp`, `End live`… Shopee đổi chữ thì sửa `END_RX` / `CONFIRM_RX` trong `src/background/live/end-live.js`.
 
+## Sản phẩm phiên live (cho pin)
+
+Bấm **Lấy danh sách** trong thẻ "Live trên Shopee". Extension gọi trong tab trang live (cùng cách với kết thúc live, xem `src/background/live/page-api.js`):
+
+```
+GET https://live.shopee.vn/webapi/v1/session/<id>/host/items?visible=true&offset=0&limit=1000
+```
+
+- Lấy theo trang 1000 sản phẩm, tối đa 10 trang.
+- Mỗi sản phẩm được chuẩn hoá thành `{ itemId, shopId, name, image, price, stock, position, raw }` (`raw` là object gốc của Shopee), lưu ở `chrome.storage.local` khoá `liveItems` cho bước pin.
+- Popup hiện danh sách lần lấy gần nhất, tìm được theo tên hoặc item ID.
+- Chưa gửi về BE: BE chưa có endpoint nhận danh sách sản phẩm của shop không dùng Open API.
+
+Shape response chưa có tài liệu nên code đoán theo các key hay gặp (`data.items`, `item_id`, `name`, `image`…). Lần lấy đầu, console service worker log `[live-items] trang đầu` kèm một sản phẩm mẫu; nếu tên hay ID trống thì sửa `normalize` trong `src/background/live/live-items.js`.
+
 ## Tự lấy ChatroomID
 
 BE quyết định brand nào đọc bình luận qua chatroom:
@@ -99,7 +114,9 @@ src/
       chatroom-auto.js     alarm 30s: tự gửi ChatroomID của tab live đang mở (attach_chatroom)
       live-end-auto.js     tắt live: tới giờ kết thúc của lịch, hoặc BE yêu cầu (ended_chat_room_id)
     live/
-      end-live.js          kết thúc live bằng cách bấm nút trên trang Shopee
+      page-api.js          gọi webapi live.shopee.vn ngay trong tab live
+      end-live.js          kết thúc live (API của trang, không được thì bấm nút)
+      live-items.js        danh sách sản phẩm phiên live cho pin
     capture/
       chatroom.js          bắt ChatroomID bằng webRequest, đọc Resource Timing của trang
       page-capture.js      cookie + ChatroomID của tab hiện tại
