@@ -3,9 +3,10 @@
 //   body { item: "<JSON string của object sản phẩm, đúng như host/items trả về>" }
 // Object sản phẩm lấy từ danh sách đã lưu (live-items.js).
 
-import { LIVE_SHOW_PATH } from "../../shared/config.js";
+import { callAppPin } from "./app-client.js";
+import { liveUrl } from "./live-location.js";
 import { fetchLiveItems, getCachedLiveItems } from "./live-items.js";
-import { callLivePage, findLiveTab, shopeeError, shopeeOk } from "./page-api.js";
+import { findLiveTab, shopeeError, shopeeOk } from "./page-api.js";
 
 // Danh sách sản phẩm của brand, đúng phiên `sessionId` và đúng bộ sản phẩm hiện tại của brand.
 // `refetch`: lấy lại khi thiếu / khác phiên / bộ đã đổi (pin theo BE); không thì báo người dùng
@@ -31,6 +32,11 @@ export async function pinLiveItem(itemId, { brandId, tab = null, refetch = false
   if (!brandId) throw new Error("Chưa chọn brand");
 
   const live = tab || (await findLiveTab());
+  const current = await chrome.tabs.get(live.tabId);
+  const currentUrl = liveUrl(current.url);
+  if (!currentUrl || new URL(currentUrl).searchParams.get("session") !== live.sessionId) {
+    throw new Error("Tab đã rời đúng phiên live. Xử lý thông báo Shopee rồi quay lại trang live trước khi ghim.");
+  }
   let { list, fresh } = await productsOf(brandId, live, refetch);
   let product = list.products.find((p) => p.itemId === id);
   // Giỏ có thể vừa được thêm sản phẩm sau lần lấy trước.
@@ -40,7 +46,7 @@ export async function pinLiveItem(itemId, { brandId, tab = null, refetch = false
   }
   if (!product) throw new Error(`Sản phẩm ${id} không có trong giỏ của phiên ${live.sessionId}.`);
 
-  const res = await callLivePage(live.tabId, LIVE_SHOW_PATH(live.sessionId), "POST", { item: JSON.stringify(product.raw) });
+  const res = await callAppPin(live.tabId, live.sessionId, JSON.stringify(product.raw));
   console.log("[live-pin]", { sessionId: live.sessionId, itemId: id, status: res.status, body: res.body });
   if (!shopeeOk(res)) throw new Error(`Shopee từ chối pin (${shopeeError(res)})`);
   return { sessionId: live.sessionId, itemId: id, name: product.name };

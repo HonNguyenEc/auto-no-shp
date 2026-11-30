@@ -37,7 +37,7 @@ async function download() {
   });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  setMsg($("rec-msg"), `Đã tải ${entries.length} request.`, "ok");
+  setMsg($("rec-msg"), `Đã tải ${entries.length} request, đã che header/token nhạy cảm. Kiểm tra log trước khi chia sẻ.`, "ok");
 }
 
 export function bindRecorder() {

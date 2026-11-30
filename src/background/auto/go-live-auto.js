@@ -11,6 +11,7 @@
 
 import {
   GO_LIVE_ALARM,
+  GO_LIVE_END_CHECK_MS,
   GO_LIVE_ERR_PREPARE,
   GO_LIVE_ERR_START,
   GO_LIVE_ERROR_BACKOFF_MS,
@@ -21,13 +22,14 @@ import {
   GO_LIVE_TASK_START,
   STREAM_CONFIG_SOURCE_OBS,
   SCHEDULE_STATUS_ENDING,
+  TASK_STATUS_DONE,
   TASK_STATUS_WAITING_FE,
 } from "../../shared/config.js";
-import { getPrefs, getSession, setGoLiveReport } from "../../shared/storage.js";
+import { getGoLive, getPrefs, getSession, setGoLiveReport } from "../../shared/storage.js";
 import { getManualStatus } from "../api/manual-session-api.js";
 import { completeTask, failTask, listActiveSchedules } from "../api/pipeline-api.js";
 import { prepareLive, startLive } from "../live/go-live.js";
-import { maybeEndLive } from "./live-end-auto.js";
+import { isEndedChatroom, maybeEndLive } from "./live-end-auto.js";
 
 const STEPS = [GO_LIVE_TASK_PREPARE, GO_LIVE_TASK_START];
 const STEP_LABEL = { [GO_LIVE_TASK_PREPARE]: "Chuẩn bị phiên", [GO_LIVE_TASK_START]: "Bắt đầu live" };
@@ -96,8 +98,9 @@ async function handleStep(brandId, { schedule, task }) {
   } catch (e) {
     if (e.status === 401) throw e; // phiên đăng nhập hết hạn: vòng sau tự dừng
     failedAt.set(taskKey(task), Date.now());
-    const code = task.task_type === GO_LIVE_TASK_PREPARE ? GO_LIVE_ERR_PREPARE : GO_LIVE_ERR_START;
-    console.warn("[go-live-auto] lỗi", { task: task.task_type, error: e.message });
+    // Mã riêng (go-live.js: codedError) để BE quay lại bước trước hoặc báo người xử lý ngay.
+    const code = e.code || (task.task_type === GO_LIVE_TASK_PREPARE ? GO_LIVE_ERR_PREPARE : GO_LIVE_ERR_START);
+    console.warn("[go-live-auto] lỗi", { task: task.task_type, code, error: e.message });
     await setGoLiveReport({ brandId, step, ok: false, detail: e.message });
     await failTask(schedule.id, task.id, code, String(e.message).slice(0, GO_LIVE_ERROR_MAX_CHARS));
     return;
@@ -108,10 +111,38 @@ async function handleStep(brandId, { schedule, task }) {
   await setGoLiveReport({ brandId, step, ok: true, detail: result.detail });
 }
 
-// Lịch đang kết thúc (BE đã đóng phiên, ghi ended_chat_room_id): tắt live Shopee ngay trong vòng
-// 5s này thay vì chờ vòng chatroom 30s, để live tắt trước hoặc cùng lúc app dừng OBS.
-async function endIfEnding(brandId, schedules) {
-  if (!schedules.some((s) => s.status === SCHEDULE_STATUS_ENDING)) return;
+// Bấm "Chuẩn bị" bằng tay giữa lúc lịch đã chuẩn bị phiên mà chưa lên live thì phiên tay đè lên
+// phiên của lịch (key OBS đang đẩy chết). Chặn lại, kể cả khi máy này tắt tự lên live.
+export async function assertNoScheduledPrepare(brandId) {
+  for (const schedule of await listActiveSchedules(brandId)) {
+    const tasks = schedule.tasks || [];
+    const done = (type) => tasks.some((t) => t.task_type === type && t.status === TASK_STATUS_DONE);
+    if (done(GO_LIVE_TASK_PREPARE) && !done(GO_LIVE_TASK_START)) {
+      throw new Error(`Lịch ${schedule.id} đang tự lên live (đã chuẩn bị phiên, chờ OBS/Bắt đầu): không chuẩn bị tay lúc này.`);
+    }
+  }
+}
+
+// Live do extension bật (go-live.js) mà chưa tắt: cần theo dõi lệnh tắt của BE.
+async function hasLiveToEnd(brandId) {
+  const live = await getGoLive();
+  if (!live?.startedAt || live.brandId !== brandId || !live.chatroomId) return false;
+  return !(await isEndedChatroom(live.chatroomId));
+}
+
+// Tắt live Shopee khi BE ghi ended_chat_room_id (lịch kết thúc, End now, dừng thu bình luận).
+// Trước đây chỉ hỏi khi bắt gặp lịch ở `ending`, nhưng với luồng extension trạng thái đó chỉ kéo
+// dài vài giây (app dừng OBS xong là lịch `completed`, danh sách lịch còn qua cache), nên hay bị lỡ
+// và live chạy tiếp nếu vòng chatroom 30s đang tắt. Giờ hỏi thêm mỗi GO_LIVE_END_CHECK_MS trong
+// suốt lúc live do extension bật còn chạy.
+let lastEndCheck = 0;
+async function endIfRequested(brandId, schedules) {
+  const ending = schedules.some((s) => s.status === SCHEDULE_STATUS_ENDING);
+  if (!ending) {
+    if (Date.now() - lastEndCheck < GO_LIVE_END_CHECK_MS) return;
+    if (!(await hasLiveToEnd(brandId))) return;
+  }
+  lastEndCheck = Date.now();
   const ended = await maybeEndLive(brandId, await getManualStatus(brandId));
   if (ended) {
     console.log("[go-live-auto] kết thúc live", ended);
@@ -125,7 +156,7 @@ async function tick(brandId) {
     const schedules = await listActiveSchedules(brandId);
     const found = waitingStep(schedules);
     if (found && !coolingDown(found.task)) await handleStep(brandId, found);
-    await endIfEnding(brandId, schedules);
+    await endIfRequested(brandId, schedules);
     return GO_LIVE_POLL_MS;
   } catch (e) {
     console.warn("[go-live-auto] vòng poll lỗi:", e.message);

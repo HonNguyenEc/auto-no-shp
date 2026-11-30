@@ -14,11 +14,12 @@ import {
   PIN_POLL_MS,
   PIN_SIGNAL_MAX_AGE_MS,
 } from "../../shared/config.js";
-import { getPrefs, getSession, setPinReport } from "../../shared/storage.js";
+import { getPrefs, getSession, setPinReport, setPrefs } from "../../shared/storage.js";
 import { consumePinSignal } from "../api/pin-signal-api.js";
 import { findTabByChatroom } from "../capture/chatroom.js";
 import { pinLiveItem } from "../live/live-pin.js";
 import { sessionIdOf } from "../live/page-api.js";
+import { liveUrl } from "../live/live-location.js";
 
 let running = false;
 
@@ -32,7 +33,7 @@ async function pollTarget() {
     chrome.tabs.query({ url: LIVE_TAB_PATTERN }),
   ]);
   if (!session?.accessToken || !prefs.autoPin || !prefs.brandId) return "";
-  return tabs.some((t) => sessionIdOf(t.url)) ? prefs.brandId : "";
+  return tabs.some((t) => liveUrl(t.url)) ? prefs.brandId : "";
 }
 
 async function handleSignal(brandId, signal) {
@@ -55,7 +56,9 @@ async function handleSignal(brandId, signal) {
     const res = await pinLiveItem(itemId, { brandId, tab: { tabId: tab.id, sessionId }, refetch: true });
     await setPinReport({ brandId, itemId, name: res.name, ok: true, detail: `Phiên ${sessionId}` });
   } catch (e) {
-    await setPinReport({ brandId, itemId, ok: false, detail: e.message });
+    // Bản client thử nghiệm: không lặp request nếu kết quả chưa rõ hoặc Shopee chặn.
+    await setPrefs({ autoPin: false });
+    await setPinReport({ brandId, itemId, ok: false, detail: `Đã tắt Pin theo BE: ${e.message}. Kiểm tra Shopee trước khi bật lại.` });
   }
 }
 

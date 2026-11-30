@@ -14,6 +14,7 @@ import {
   SHOPEE_PAGE_RX,
 } from "../../shared/config.js";
 import { getApiLog, getRecorder, setApiLog, setRecorder } from "../../shared/storage.js";
+import { captureInitiator, redactLog } from "./recorder-diagnostics.js";
 
 const PROTOCOL = "1.3";
 const attached = new Set(); // tabId
@@ -77,6 +78,7 @@ async function onEvent({ tabId }, method, params) {
       tabId,
       kind: "api",
       page: documentURL,
+      initiator: captureInitiator(params.initiator),
       method: request.method,
       url: request.url,
       requestHeaders: cleanHeaders(request.headers),
@@ -140,7 +142,18 @@ async function attach(tabId) {
     await send(tabId, "Network.enable", { maxPostDataSize: 65536 });
   } catch (e) {
     attached.delete(tabId);
+    await chrome.debugger.detach({ tabId }).catch(() => {});
     console.warn("[api-rec] Network.enable lỗi", tabId, e.message);
+    return;
+  }
+  // Call stack của Network.Initiator cần Debugger domain. Không đặt breakpoint,
+  // không dừng trang; nếu không hỗ trợ thì vẫn ghi request/response bình thường.
+  try {
+    await send(tabId, "Debugger.enable");
+    await send(tabId, "Debugger.setSkipAllPauses", { skip: true });
+    await send(tabId, "Debugger.setAsyncCallStackDepth", { maxDepth: 8 });
+  } catch (e) {
+    console.warn("[api-rec] không bật được call stack", tabId, e.message);
   }
 }
 
@@ -170,7 +183,7 @@ export async function setRecording(enabled) {
 }
 
 export async function getRecordedLog() {
-  return loadLog();
+  return redactLog(await loadLog());
 }
 
 export async function clearRecordedLog() {

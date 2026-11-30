@@ -15,6 +15,13 @@
 
 import {
   CHATROOM_WAIT_MS,
+  GO_LIVE_ERR_CONFIG_MISSING,
+  GO_LIVE_ERR_ITEM_SET_NOT_FOUND,
+  GO_LIVE_ERR_LIVE_ELSEWHERE,
+  GO_LIVE_ERR_NO_STREAM,
+  GO_LIVE_ERR_SELLER_TAB_MISSING,
+  GO_LIVE_ERR_SESSION_STALE,
+  LIVE_ELSEWHERE_NOTICE_RX,
   LIVE_CART_PATH,
   LIVE_ITEMS_MAX_PAGES,
   LIVE_ITEMS_PAGE_SIZE,
@@ -32,6 +39,7 @@ import {
   LIVE_START_BUTTON_WAIT_MS,
   LIVE_START_WAIT_MS,
   LIVE_STATUS_DRAFT,
+  LIVE_STATUS_LIVE,
   LIVE_SETUP_LOAD_TIMEOUT_MS,
   LIVE_SETUP_SETTLE_MS,
   LIVE_SETUP_URL,
@@ -45,6 +53,7 @@ import { forgetTabChatroom, getChatroomId } from "../capture/chatroom.js";
 import { getPageDeviceId } from "../capture/client-info.js";
 import { getLiveConfig, saveStreamConfig } from "../api/go-live-api.js";
 import { syncLiveItemsSet } from "./live-items.js";
+import { armLiveRecovery, recoverLiveLocation } from "./live-location.js";
 import { callLivePage, shopeeError, shopeeOk, watchRequest } from "./page-api.js";
 
 // Gọi API trong trang; lỗi thì ném kèm việc đang làm (e.res: { status, body }). → body.data
@@ -60,6 +69,9 @@ async function pageApi(tabId, what, path, method = "GET", body = undefined) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Lỗi kèm mã để BE xử lý đúng (config.js: GO_LIVE_ERR_*); không mã thì BE dùng mã chung của bước.
+const codedError = (code, message) => Object.assign(new Error(message), { code });
 
 const activeFirst = (tabs) => tabs.sort((a, b) => Number(b.active) - Number(a.active));
 
@@ -110,7 +122,10 @@ async function findLiveOriginTab() {
 
   const [seller] = activeFirst(await chrome.tabs.query({ url: SELLER_CENTER_TAB_PATTERN }));
   if (!seller) {
-    throw new Error(`Không thấy tab Kênh người bán. Mở ${SELLER_LIVE_LIST_URL} (đã đăng nhập shop) rồi thử lại.`);
+    throw codedError(
+      GO_LIVE_ERR_SELLER_TAB_MISSING,
+      `Không thấy tab Kênh người bán. Mở ${SELLER_LIVE_LIST_URL} (đã đăng nhập shop) rồi thử lại.`
+    );
   }
   const created = await chrome.tabs.create({
     url: LIVE_SETUP_URL,
@@ -121,7 +136,7 @@ async function findLiveOriginTab() {
   });
   const tab = await waitTabComplete(created.id, LIVE_SETUP_LOAD_TIMEOUT_MS);
   if (!isLiveAppUrl(tab.url)) {
-    throw new Error(`Trang thiết lập live bị chuyển sang ${tab.url}: shop chưa đăng nhập Shopee Live?`);
+    throw codedError(GO_LIVE_ERR_SELLER_TAB_MISSING, `Trang thiết lập live bị chuyển sang ${tab.url}: shop chưa đăng nhập Shopee Live?`);
   }
   await sleep(LIVE_SETUP_SETTLE_MS); // để SDK chống bot của trang khởi tạo xong
   console.log("[go-live] mở trang thiết lập", { tabId: tab.id, from: seller.url });
@@ -168,7 +183,7 @@ async function applyProductSet(tab, setId) {
   const set = sets.find((s) => String(s.set_id) === setId);
   if (!set) {
     const names = sets.map((s) => `${s.name} (${s.set_id})`).join(", ") || "không có";
-    throw new Error(`Bộ sản phẩm ${setId} của BE không có trong shop. Các bộ hiện có: ${names}`);
+    throw codedError(GO_LIVE_ERR_ITEM_SET_NOT_FOUND, `Bộ sản phẩm ${setId} của BE không có trong shop. Các bộ hiện có: ${names}`);
   }
   const attached = await pageApi(tab.tabId, "gắn bộ sản phẩm", LIVE_PRODUCT_SET_ATTACH_PATH(tab.sessionId), "POST", {
     set_id: [set.set_id],
@@ -366,17 +381,33 @@ export async function prepareLive(brandId, { requireStreamConfig = false } = {})
   const draft = (await pageApi(tabId, "lấy phiên nháp", LIVE_SESSION_PATH))?.session;
   if (!draft?.session_id) throw new Error("Shopee không trả phiên nháp nào");
   if (draft.status !== LIVE_STATUS_DRAFT) {
-    throw new Error(`Phiên ${draft.session_id} đang ở trạng thái ${draft.status}, không phải phiên nháp (đang live?)`);
+    throw codedError(
+      GO_LIVE_ERR_LIVE_ELSEWHERE,
+      `Phiên ${draft.session_id} đang ở trạng thái ${draft.status}, không phải phiên nháp (đang live?)`
+    );
+  }
+  // Phiên extension đã bấm "Bắt đầu" còn đang phát: chuẩn bị phiên mới là gửi key mới cho OBS,
+  // cắt sóng live đó (vd. BE quay lại bước chuẩn bị trong khi live thật ra đã lên).
+  const previous = await getGoLive();
+  if (previous?.sessionId && (previous.startedAt || previous.liveAcceptedAt)) {
+    if ((await liveState(tabId, previous.sessionId)) === "live") {
+      throw codedError(GO_LIVE_ERR_LIVE_ELSEWHERE, `Phiên ${previous.sessionId} vẫn đang live, không chuẩn bị phiên mới.`);
+    }
   }
   const sessionId = String(draft.session_id);
   const tab = { tabId, sessionId };
 
   // Thiếu thì giữ giá trị đang có của phiên nháp.
   const title = resolveTitle(config.live_title) || draft.title;
-  if (!title) throw new Error("BE chưa có tiêu đề live (live_title) và phiên nháp cũng chưa có");
+  if (!title) throw codedError(GO_LIVE_ERR_CONFIG_MISSING, "BE chưa có tiêu đề live (live_title) và phiên nháp cũng chưa có");
   const coverId = shopeeImageId(config.live_cover_image_url);
   const cover = coverId || draft.cover_pic;
-  if (!cover) throw new Error("Chưa có ảnh bìa: BE không có ảnh Shopee (live_cover_image_url) và phiên nháp cũng chưa có");
+  if (!cover) {
+    throw codedError(
+      GO_LIVE_ERR_CONFIG_MISSING,
+      "Chưa có ảnh bìa: BE không có ảnh Shopee (live_cover_image_url) và phiên nháp cũng chưa có"
+    );
+  }
   const sessionInfo = await updateSessionInfo(tabId, draft, {
     title,
     cover,
@@ -411,6 +442,7 @@ export async function prepareLive(brandId, { requireStreamConfig = false } = {})
     title: sessionInfo.title,
     preparedAt: new Date().toISOString(),
     startedAt: null,
+    liveAcceptedAt: null,
   });
   return {
     sessionId,
@@ -479,7 +511,8 @@ async function pageClickStart(waitMs) {
 
 // Bấm "Bắt đầu" trên trang xem trước của phiên như người dùng; trang tự gọi /live với đủ chữ ký.
 // Thành công khi request /live của tab trả HTTP 200. → mô tả cách đã làm
-async function startByButton(tabId, sessionId, buttonWaitMs) {
+async function startByButton(tabId, prepared, buttonWaitMs) {
+  const { sessionId } = prepared;
   await openPage(tabId, LIVE_PREVIEW_PAGE_URL(sessionId));
 
   // Đồng hồ chờ /live bắt đầu từ đây nên phải đủ cho cả lúc chờ nút bật lên. Chỉ POST: trang có thể
@@ -491,37 +524,70 @@ async function startByButton(tabId, sessionId, buttonWaitMs) {
     args: [buttonWaitMs],
   });
   const clicked = res?.result;
-  if (!clicked?.found) throw new Error('Không thấy nút "Bắt đầu" trên trang xem trước của phiên.');
+  // Nút chỉ bật khi Shopee đã nhận luồng OBS: không thấy nút = OBS chưa đẩy luồng vào key này.
+  if (!clicked?.found) {
+    throw codedError(GO_LIVE_ERR_NO_STREAM, 'Không thấy nút "Bắt đầu" trên trang xem trước của phiên (Shopee chưa nhận luồng OBS?).');
+  }
   const status = await watch;
   console.log("[go-live] button", { sessionId, ...clicked, status });
   const how = `bấm "${clicked.label}"${clicked.confirmLabel ? ` → "${clicked.confirmLabel}"` : ""}`;
   const shopeeSays = clicked.notice ? ` Shopee báo: "${clicked.notice}"` : "";
+  const elsewhere = LIVE_ELSEWHERE_NOTICE_RX.test(clicked.notice || "");
   if (status !== 200) {
-    throw new Error(`Đã ${how} nhưng request /live ${status === null ? "không thấy" : `trả HTTP ${status}`}.${shopeeSays || " Kiểm tra trang live."}`);
+    const message = `Đã ${how} nhưng request /live ${status === null ? "không thấy" : `trả HTTP ${status}`}.${shopeeSays || " Kiểm tra trang live."}`;
+    throw elsewhere ? codedError(GO_LIVE_ERR_LIVE_ELSEWHERE, message) : new Error(message);
   }
+  // Shopee đã nhận lệnh: từ đây phiên có thể đã lên sóng dù xác nhận bên dưới chưa kịp thấy. Ghi lại
+  // để lượt sau (BE thử lại) hỏi Shopee trước, không coi là phiên đã chết rồi chuẩn bị phiên mới.
+  await setGoLive({ ...prepared, tabId, liveAcceptedAt: new Date().toISOString() });
   // HTTP 200 chưa chắc Shopee cho lên live (lỗi nằm trong body, vd. chưa nhận luồng OBS): hỏi lại Shopee.
   if (!(await confirmOnAir(tabId, sessionId))) {
-    throw new Error(`Đã ${how}, /live trả 200 nhưng phiên ${sessionId} vẫn là phiên nháp.${shopeeSays || " Shopee chưa nhận luồng OBS hoặc báo lỗi trên trang."}`);
+    const message = `Đã ${how}, /live trả 200 nhưng phiên ${sessionId} vẫn là phiên nháp.${shopeeSays || " Shopee chưa nhận luồng OBS hoặc báo lỗi trên trang."}`;
+    throw codedError(elsewhere ? GO_LIVE_ERR_LIVE_ELSEWHERE : GO_LIVE_ERR_NO_STREAM, message);
   }
   return how;
 }
 
-// Phiên đã rời trạng thái nháp: tab sang trang live của phiên, hoặc phiên nháp Shopee trả về không
-// còn là phiên này ở trạng thái nháp. Hỏi lại mỗi giây tới LIVE_ON_AIR_CONFIRM_MS. → true | false
+// Phiên `sessionId` đang thế nào, hỏi một lần:
+//   "live"    tab đang ở trang live của phiên, hoặc Shopee trả đúng phiên này ở trạng thái đang live
+//   "draft"   Shopee trả đúng phiên này, vẫn là phiên nháp
+//   "other"   Shopee trả phiên khác, hoặc phiên này đã kết thúc: không rõ phiên này đã live hay chết
+//   "unknown" không hỏi được (trang đang chuyển)
+async function liveState(tabId, sessionId) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (tab?.url?.startsWith(LIVE_PAGE_URL(sessionId))) return "live";
+  try {
+    const res = await callLivePage(tabId, LIVE_SESSION_PATH);
+    const current = shopeeOk(res) ? res.body?.data?.session : null;
+    if (!current) return "unknown";
+    if (String(current.session_id) !== sessionId) return "other";
+    if (current.status === LIVE_STATUS_DRAFT) return "draft";
+    return current.status === LIVE_STATUS_LIVE ? "live" : "other";
+  } catch {
+    return "unknown";
+  }
+}
+
+// Ngay sau khi bấm "Bắt đầu": phiên đã rời trạng thái nháp ("live" hoặc "other" đều tính, vì vừa bấm).
+// Hỏi lại mỗi giây tới LIVE_ON_AIR_CONFIRM_MS. → true | false
 async function confirmOnAir(tabId, sessionId) {
   for (let t = 0; t < LIVE_ON_AIR_CONFIRM_MS; t += LIVE_ON_AIR_POLL_MS) {
-    const tab = await chrome.tabs.get(tabId).catch(() => null);
-    if (tab?.url?.startsWith(LIVE_PAGE_URL(sessionId))) return true;
-    try {
-      const res = await callLivePage(tabId, LIVE_SESSION_PATH);
-      const draft = shopeeOk(res) ? res.body?.data?.session : null;
-      if (draft && (String(draft.session_id) !== sessionId || draft.status !== LIVE_STATUS_DRAFT)) return true;
-    } catch {
-      // trang đang chuyển: hỏi lại vòng sau
-    }
+    const state = await liveState(tabId, sessionId);
+    if (state === "live" || state === "other") return true;
     await sleep(LIVE_ON_AIR_POLL_MS);
   }
   return false;
+}
+
+// Lượt trước đã bấm: hỏi lại tới LIVE_ON_AIR_CONFIRM_MS cho tới khi rõ ("unknown" thì hỏi tiếp). → state
+async function waitState(tabId, sessionId) {
+  let state = "unknown";
+  for (let t = 0; t < LIVE_ON_AIR_CONFIRM_MS; t += LIVE_ON_AIR_POLL_MS) {
+    state = await liveState(tabId, sessionId);
+    if (state === "live" || state === "other") return state;
+    await sleep(LIVE_ON_AIR_POLL_MS);
+  }
+  return state;
 }
 
 export function getPreparedLive() {
@@ -535,46 +601,64 @@ export function getPreparedLive() {
 // → { sessionId, chatroomId, method }
 export async function startLive({ expectedSessionId = "", buttonWaitMs = LIVE_START_BUTTON_WAIT_MS } = {}) {
   const prepared = await getGoLive();
-  if (!prepared?.sessionId) throw new Error("Chưa chuẩn bị phiên nào. Bấm Chuẩn bị trước.");
+  if (!prepared?.sessionId) {
+    // Theo lịch: phiên đã chuẩn bị bị bỏ (lượt trước thấy nó chết) → BE quay lại bước chuẩn bị.
+    throw codedError(GO_LIVE_ERR_SESSION_STALE, "Chưa chuẩn bị phiên nào. Bấm Chuẩn bị trước.");
+  }
   if (expectedSessionId && prepared.sessionId !== expectedSessionId) {
-    throw new Error(`Phiên đã chuẩn bị (${prepared.sessionId}) khác phiên lịch đang chờ (${expectedSessionId})`);
+    throw codedError(
+      GO_LIVE_ERR_SESSION_STALE,
+      `Phiên đã chuẩn bị (${prepared.sessionId}) khác phiên lịch đang chờ (${expectedSessionId}): chuẩn bị lại.`
+    );
   }
   if (prepared.startedAt && !expectedSessionId) {
     throw new Error(`Phiên ${prepared.sessionId} đã bắt đầu lúc ${prepared.startedAt}`);
   }
 
   const tabId = await chrome.tabs.get(prepared.tabId).then((t) => t.id, () => findLiveOriginTab());
-  if (prepared.startedAt) {
-    // Theo lịch, lượt trước đã bấm (hoặc người dùng bấm tay): chỉ báo xong khi Shopee xác nhận phiên
-    // đã rời trạng thái nháp. POST /live trả 200 mà Shopee báo lỗi trong body thì bấm lại.
-    if (await confirmOnAir(tabId, prepared.sessionId)) {
-      return { sessionId: prepared.sessionId, chatroomId: prepared.chatroomId, method: "đã bắt đầu trước đó" };
-    }
-    await setGoLive({ ...prepared, startedAt: null });
+  // Hỏi Shopee trước khi bấm. Lượt trước có thể đã lên live mà chưa kịp xác nhận (hoặc báo về BE
+  // hỏng): báo xong luôn, không bấm lại, và không coi phiên là đã chết — chuẩn bị phiên mới sẽ gửi
+  // key mới cho OBS và cắt sóng live đang chạy.
+  const pressedBefore = Boolean(prepared.startedAt || prepared.liveAcceptedAt);
+  const state = pressedBefore ? await waitState(tabId, prepared.sessionId) : await liveState(tabId, prepared.sessionId);
+  if (state === "live" || (pressedBefore && state === "other")) {
+    const started = { ...prepared, tabId, startedAt: prepared.startedAt || new Date().toISOString() };
+    await setGoLive(started);
+    return finishStart(tabId, started, "đã bắt đầu trước đó");
   }
-  // Mỗi phiên có URL/key riêng: phiên đã chuẩn bị mà không còn là phiên nháp của Shopee (đã live hoặc
-  // kết thúc ở chỗ khác, kể cả bằng tay) thì key đó chết — bỏ đi, bắt chuẩn bị lại.
-  const draft = (await pageApi(tabId, "lấy phiên nháp", LIVE_SESSION_PATH))?.session;
-  if (String(draft?.session_id || "") !== prepared.sessionId || draft?.status !== LIVE_STATUS_DRAFT) {
+  // Mỗi phiên có URL/key riêng: phiên đã chuẩn bị mà không còn là phiên nháp của Shopee (kết thúc ở
+  // chỗ khác, kể cả bằng tay) thì key đó chết — bỏ đi để BE quay lại bước chuẩn bị.
+  if (state !== "draft") {
     await setGoLive(null);
-    throw new Error(
-      `Phiên đã chuẩn bị (${prepared.sessionId}) không còn là phiên nháp${draft?.session_id ? ` (nháp hiện tại: ${draft.session_id})` : ""}. Bấm Chuẩn bị lại để lấy URL/key mới.`
+    throw codedError(
+      GO_LIVE_ERR_SESSION_STALE,
+      `Phiên đã chuẩn bị (${prepared.sessionId}) không còn là phiên nháp (${state}). Chuẩn bị lại để lấy URL/key mới.`
     );
   }
+  const fresh = { ...prepared, tabId, startedAt: null, liveAcceptedAt: null };
+  await setGoLive(fresh);
   // Tab có thể còn giữ ChatroomID của live trước: quên đi để chỉ bắt cái của phiên này.
   await forgetTabChatroom(tabId);
-  const method = await startByButton(tabId, prepared.sessionId, buttonWaitMs);
-  await setGoLive({ ...prepared, tabId, startedAt: new Date().toISOString() });
+  const method = await startByButton(tabId, fresh, buttonWaitMs);
+  const started = { ...(await getGoLive()), tabId, startedAt: new Date().toISOString() };
+  await setGoLive(started);
+  return finishStart(tabId, started, method);
+}
+
+// Phiên đã lên live: đưa tab về trang live và lấy ChatroomID thật. → { sessionId, chatroomId, method }
+async function finishStart(tabId, started, method) {
+  await armLiveRecovery(tabId, LIVE_PAGE_URL(started.sessionId));
   // Pin, kết thúc live, lấy chatroom đều dựa vào URL trang đang live. Bấm nút thì trang tự chuyển.
   const now = await chrome.tabs.get(tabId);
-  if (!now.url?.startsWith(LIVE_PAGE_URL(prepared.sessionId))) {
-    await chrome.tabs.update(tabId, { url: LIVE_PAGE_URL(prepared.sessionId) });
+  if (!now.url?.startsWith(LIVE_PAGE_URL(started.sessionId))) {
+    await chrome.tabs.update(tabId, { url: LIVE_PAGE_URL(started.sessionId) });
   }
+  await recoverLiveLocation(tabId);
   // ChatroomID thật mà trang live gọi (SPIM-…): BE thu bình luận bằng nó, và lúc tắt live extension
   // tìm tab theo đúng id này (findTabByChatroom). Không bắt được thì dùng id của phiên nháp.
   const captured = await getChatroomId(tabId, CHATROOM_WAIT_MS);
-  const chatroomId = captured || prepared.chatroomId;
+  const chatroomId = captured || started.chatroomId;
   if (!captured) console.warn("[go-live] chưa bắt được ChatroomID trên trang live, dùng id của phiên nháp", { chatroomId });
   await setGoLive({ ...(await getGoLive()), chatroomId });
-  return { sessionId: prepared.sessionId, chatroomId, method };
+  return { sessionId: started.sessionId, chatroomId, method };
 }

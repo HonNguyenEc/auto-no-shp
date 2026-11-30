@@ -13,9 +13,10 @@ import { listSchedules } from "./api/schedule-api.js";
 import { endLive, findEndLiveTarget } from "./live/end-live.js";
 import { fetchLiveItems, getCachedLiveItems } from "./live/live-items.js";
 import { pinLiveItem } from "./live/live-pin.js";
+import { getLiveLocations, restoreLiveLocation } from "./live/live-location.js";
 import { getPreparedLive, prepareLive, startLive } from "./live/go-live.js";
 import { ensurePinLoop } from "./auto/pin-signal-auto.js";
-import { ensureGoLiveLoop } from "./auto/go-live-auto.js";
+import { assertNoScheduledPrepare, ensureGoLiveLoop } from "./auto/go-live-auto.js";
 import { runAutoOnce } from "./auto/chatroom-auto.js";
 import { markChatroomEnded } from "./auto/live-end-auto.js";
 import { getTabChatroom } from "./capture/chatroom.js";
@@ -56,6 +57,8 @@ export const handlers = {
   [MSG.LIVE_ITEMS_FETCH]: ({ brandId }) => fetchLiveItems(requireText(brandId, "brand")),
 
   [MSG.LIVE_ITEM_PIN]: ({ brandId, itemId }) => pinLiveItem(itemId, { brandId: requireText(brandId, "brand") }),
+  [MSG.LIVE_LOCATIONS]: () => getLiveLocations(),
+  [MSG.LIVE_RESTORE]: ({ tabId }) => restoreLiveLocation(tabId),
 
   [MSG.PIN_AUTO_GET]: async () => ({ enabled: (await getPrefs()).autoPin, report: await getPinReport() }),
 
@@ -93,7 +96,11 @@ export const handlers = {
 
   [MSG.GO_LIVE_GET]: () => getPreparedLive(),
 
-  [MSG.GO_LIVE_PREPARE]: ({ brandId }) => prepareLive(requireText(brandId, "brand")),
+  [MSG.GO_LIVE_PREPARE]: async ({ brandId }) => {
+    const brand = requireText(brandId, "brand");
+    await assertNoScheduledPrepare(brand);
+    return prepareLive(brand);
+  },
 
   [MSG.GO_LIVE_START]: () => startLive(),
 

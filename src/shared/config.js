@@ -104,13 +104,15 @@ export const LIVE_SETUP_LOAD_TIMEOUT_MS = 30000;
 export const LIVE_SETUP_SETTLE_MS = 2500;
 // Trạng thái phiên Shopee: 0 nháp (chưa live), 1 đang live, 2 đã kết thúc.
 export const LIVE_STATUS_DRAFT = 0;
+export const LIVE_STATUS_LIVE = 1;
 // POST /end lên phiên chưa bắt đầu live.
 export const SHOPEE_ERR_SESSION_INIT = 3000057;
 
 // Nút "Bắt đầu" của trang xem trước chỉ bật khi Shopee đã nhận luồng của OBS.
 export const LIVE_START_BUTTON_WAIT_MS = 45000;
-// Sau khi bấm Bắt đầu: hỏi lại Shopee phiên đã rời trạng thái nháp chưa, tối đa bấy lâu.
-export const LIVE_ON_AIR_CONFIRM_MS = 20000;
+// Sau khi bấm Bắt đầu: hỏi lại Shopee phiên đã rời trạng thái nháp chưa, tối đa bấy lâu. Ngắn quá
+// thì live đã lên mà vẫn báo lỗi về BE.
+export const LIVE_ON_AIR_CONFIRM_MS = 40000;
 export const LIVE_ON_AIR_POLL_MS = 1000;
 
 // Tự lên live theo lịch (BE bật extension_go_live cho brand, shop không Open API). Pipeline lịch
@@ -121,9 +123,12 @@ export const LIVE_ON_AIR_POLL_MS = 1000;
 export const GO_LIVE_ALARM = "go-live";
 export const GO_LIVE_POLL_MS = 5000;
 export const GO_LIVE_ERROR_BACKOFF_MS = 15000;
+// Đang có live do extension bật: hỏi lệnh tắt của BE (ended_chat_room_id) mỗi bấy lâu.
+export const GO_LIVE_END_CHECK_MS = 10000;
 // Bước vừa lỗi thì chờ BE giao lại, không thử lại ngay trên cùng lượt.
 export const GO_LIVE_TASK_COOLDOWN_MS = 60000;
 export const TASK_STATUS_WAITING_FE = "waiting_fe";
+export const TASK_STATUS_DONE = "done";
 // Lịch đã qua giờ kết thúc, BE đang chạy các bước kết thúc (đóng phiên, dừng OBS).
 export const SCHEDULE_STATUS_ENDING = "ending";
 export const SCHEDULE_STATUS_LIVE = "live";
@@ -133,5 +138,17 @@ export const GO_LIVE_TASK_START = "start_live_session";
 export const STREAM_CONFIG_SOURCE_OBS = "obs_stream_config";
 export const GO_LIVE_ERR_PREPARE = "EXTENSION_PREPARE_FAILED";
 export const GO_LIVE_ERR_START = "EXTENSION_START_FAILED";
+// Mã lỗi riêng để BE xử lý đúng (BE: PIPELINE_REWIND_TASK_BY_ERROR_CODE, OPERATOR_ACTION_ERROR_CODES):
+// - BE quay lại bước trước rồi chạy lại từ đó, vì bấm lại riêng bước "Bắt đầu" không qua được:
+//   phiên đã chuẩn bị chết (key cũ) → chuẩn bị lại; Shopee không nhận luồng → làm lại các bước OBS.
+export const GO_LIVE_ERR_SESSION_STALE = "EXTENSION_SESSION_STALE";
+export const GO_LIVE_ERR_NO_STREAM = "EXTENSION_NO_STREAM";
+// - Cần người xử lý: BE báo ngay từ lần lỗi đầu, vẫn thử lại tiếp.
+export const GO_LIVE_ERR_LIVE_ELSEWHERE = "EXTENSION_LIVE_ELSEWHERE";
+export const GO_LIVE_ERR_SELLER_TAB_MISSING = "EXTENSION_SELLER_TAB_MISSING";
+export const GO_LIVE_ERR_ITEM_SET_NOT_FOUND = "EXTENSION_ITEM_SET_NOT_FOUND";
+export const GO_LIVE_ERR_CONFIG_MISSING = "EXTENSION_CONFIG_MISSING";
+// Toast Shopee khi tài khoản đang live ở nơi khác.
+export const LIVE_ELSEWHERE_NOTICE_RX = /thiết bị khác|another device|đang (thực hiện )?livestream/i;
 // Lỗi gửi về BE dài quá thì cắt.
 export const GO_LIVE_ERROR_MAX_CHARS = 500;

@@ -89,7 +89,7 @@ function renderPinAuto({ enabled, report }) {
   $("pin-auto-toggle").checked = Boolean(enabled);
   const status = $("pin-auto-status");
   if (!enabled) {
-    status.textContent = "Đang tắt: BE quyết định pin nhưng extension không pin.";
+    status.textContent = report?.ok === false ? `Đang tắt · ${report.detail}` : "Đang tắt: BE quyết định pin nhưng extension không pin.";
     status.className = "muted";
     return;
   }
@@ -136,6 +136,7 @@ export function bindProducts(brandIdFn) {
 }
 
 export async function loadCachedProducts() {
+  await loadLiveLocations();
   try {
     cached = await call(MSG.LIVE_ITEMS_GET, { brandId: getBrandId() });
   } catch {
@@ -143,4 +144,25 @@ export async function loadCachedProducts() {
   }
   render();
   await loadPinAuto();
+}
+
+async function loadLiveLocations() {
+  try {
+    const locations = await call(MSG.LIVE_LOCATIONS);
+    $("live-locations").replaceChildren(...locations.filter((entry) => entry.away).map((entry) => {
+      const sessionId = new URL(entry.url).searchParams.get("session");
+      const button = el("button", { textContent: `Quay lại live ${sessionId} (tab ${entry.tabId})` });
+      button.addEventListener("click", async () => {
+        if (!window.confirm("Chỉ quay lại sau khi đã xử lý đăng nhập/xác minh của Shopee. URL cũ có thể đã hết phiên. Tiếp tục?")) return;
+        button.disabled = true;
+        try {
+          await call(MSG.LIVE_RESTORE, { tabId: entry.tabId });
+          setMsg($("live-location-msg"), "Đã mở URL live đã lưu. Kiểm tra đúng shop/phiên trước khi ghim; không tự bật lại Pin theo BE.");
+        } catch (e) {
+          setMsg($("live-location-msg"), e.message, "error");
+        } finally { button.disabled = false; }
+      });
+      return button;
+    }));
+  } catch { /* service worker chưa sẵn sàng */ }
 }

@@ -10,6 +10,8 @@ export const MSG = Object.freeze({
   LIVE_ITEMS_GET: "live/items-get",
   LIVE_ITEMS_FETCH: "live/items-fetch",
   LIVE_ITEM_PIN: "live/item-pin",
+  LIVE_LOCATIONS: "live/locations",
+  LIVE_RESTORE: "live/restore",
   PIN_AUTO_GET: "pin-auto/get",
   PIN_AUTO_SET: "pin-auto/set",
   CAPTURE_TAB: "capture/tab",

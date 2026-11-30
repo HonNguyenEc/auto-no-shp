@@ -7,8 +7,10 @@ import { registerChatroomCapture } from "./capture/chatroom.js";
 import { registerClientInfoCapture } from "./capture/client-info.js";
 import { registerLiveWatch } from "./capture/live-watch.js";
 import { handlers } from "./handlers.js";
+import { registerLiveLocations } from "./live/live-location.js";
 
 registerChatroomCapture();
+registerLiveLocations();
 registerClientInfoCapture();
 registerLiveWatch();
 registerChatroomAuto();

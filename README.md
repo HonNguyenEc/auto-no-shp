@@ -53,6 +53,14 @@ body: { "item": "<JSON string của object raw>" }
 
 Extension kiểm tra danh sách đã lưu thuộc đúng phiên đang mở ở tab live; khác phiên thì báo lấy lại danh sách. Kết quả log ở console service worker với tiền tố `[live-pin]`.
 
+**Pin bằng client app (thử nghiệm):** `/show` dùng instance HTTP đã khởi tạo của app Shopee thay cho `fetch`. Adapter chỉ hỗ trợ bundle `1f51cc1e4c4c4748fa84` đã đối chiếu; kiểm tra đúng origin, trang `/pc/live`, session, base URL và dạng client. Không có client/build phù hợp thì dừng, không fallback sang request thiếu chữ ký. Không tự tạo hoặc lưu chữ ký. Chưa xác minh header trên trình duyệt thực tế; cần thử pin bằng tay từ popup trước khi bật Pin theo BE. API lấy danh sách và các API khác vẫn dùng cách cũ.
+
+Nếu pin tự động gặp lỗi, **Pin theo BE tự tắt** để tránh lặp request có kết quả chưa rõ. Kiểm tra sản phẩm trên trang trước khi thử lại. Không tự retry lệnh pin.
+
+**Giữ URL live:** extension lưu URL `/pc/live?session=…` gần nhất theo từng tab trong phiên trình duyệt. Khi tab rời trang live, mở lại popup sẽ có nút **Quay lại live … (tab …)**. Chỉ bấm sau khi đã xử lý đăng nhập/xác minh của Shopee; nút điều hướng một lần, không tự back/reload, không vượt trang chặn và không bảo đảm phiên cũ còn hoạt động. Đóng tab thì xoá URL của tab. Quay lại URL không tự bật lại Pin theo BE; kiểm tra đúng shop/phiên trước khi bật.
+
+Sau Go Live thành công, extension theo dõi tab trong 60 giây. Nếu trang hiển thị **Page Unavailable / Sorry, something went wrong**, tự quay lại `/pc/live?session=…` của phiên vừa bắt đầu, tối đa 2 lần, không chiếm focus. Không tự chuyển khỏi URL đăng nhập/xác minh hoặc phiên live khác. Đây chỉ là phục hồi trang hiển thị, không gọi lại lệnh bắt đầu live và không bảo đảm Shopee sẽ cho tải trang thành công.
+
 ### Pin theo BE
 
 Với phiên chatroom (manual), BE vẫn chấm bình luận và quyết định pin sản phẩm nào (AutoPinWorker), nhưng không gọi được API pin của Shopee. BE lưu quyết định thành **tín hiệu pin** (Redis, giữ 30s, key riêng; tín hiệu video cho app OBS vẫn như cũ), extension đọc rồi pin trên trang live:
@@ -108,7 +116,20 @@ Mỗi dòng log là một điều hướng trang (`kind: "page"`, để biết n
 
 Nút **Bắt đầu Livestream** ở banhang mở trang thiết lập ở tab mới, nên DevTools của tab cũ không thấy request nào. Recorder thì vẫn thấy. Recorder không chèn JS vào trang, nên SDK chống bot của Shopee không thấy gì lạ.
 
-Log có key đẩy luồng (`txSecret`) và header phiên của trang, chỉ gửi cho người cần xem. Log ở console service worker với tiền tố `[api-rec]`.
+File tải xuống tự che các header xác thực/chữ ký, cookie, token, device ID, stream key và URL RTMP theo các tên trường đã nhận diện; body không phải JSON hoặc bị cắt được bỏ khỏi bản xuất. Áp dụng cả các entry cũ. Đây không phải bộ ẩn danh toàn bộ: vẫn kiểm tra thông tin cá nhân trước khi chia sẻ. Log lưu nội bộ vẫn có thể chứa dữ liệu nhạy cảm; bấm **Xoá log** khi không cần nữa. Log ở console service worker với tiền tố `[api-rec]`.
+
+### Log chẩn đoán API pin
+
+Recorder lưu thêm `initiator`: loại nguồn gọi, file script, tên hàm, dòng/cột (đếm từ 0), tối đa 32 frame mỗi stack và 4 tầng stack. Bật Debugger để lấy stack, không đặt breakpoint và yêu cầu bỏ qua các lần pause. Nếu không bật được stack thì vẫn ghi request/response; stack không có không có nghĩa là request lỗi. Không thu mã nguồn hoặc biến của trang.
+
+1. Reload extension sau khi cập nhật, tắt **Ghi** nếu đang bật rồi **Xoá log** cũ.
+2. Mở tab live đã đăng nhập, bật **Ghi API Shopee**.
+3. Pin thử 1–2 sản phẩm trên trang Shopee, chờ request hoàn tất.
+4. Tắt **Ghi**, **Tải log (JSON)** và kiểm tra trước khi chia sẻ.
+
+Đây chỉ là bước chẩn đoán nguồn ký; chưa bổ sung chữ ký cho API pin. Không dùng chữ ký trong log làm giá trị cố định cho request mới.
+
+Kiểm thử helper chẩn đoán (Node.js 20+, không cần cài thư viện): `node --test tests/recorder-diagnostics.test.mjs`.
 
 ## Tự lấy ChatroomID
 
@@ -223,11 +244,23 @@ BE bật `extension_go_live` cho brand (shop không dùng Shopee Open API). Bậ
 2. App OBS kết nối OBS, lấy URL/key ở `GET /obs/stream-config`, bắt đầu đẩy luồng.
 3. BE giao `start_live_session`: extension kiểm tra phiên đã chuẩn bị đúng `shopee_session_id`, mở trang xem trước, chờ nút "Bắt đầu" bật (tối đa 45s), bấm, và xác nhận `/live` trả 200. Báo xong kèm `chat_room_id`, BE bắt đầu thu bình luận.
    ChatroomID báo về là cái trang live thật sự gọi (`SPIM-…`, bắt sau khi bấm), để BE thu bình luận và lúc tắt live tìm đúng tab.
-4. Tới `expected_live_at` (giờ kết thúc ở BE), lịch sang `ending`: BE đóng phiên và trả `ended_chat_room_id`; vòng 5s thấy lịch `ending` thì tắt live ngay (mục "Kết thúc live"; không tìm được tab theo ChatroomID thì dùng tab đã tự lên live). App dừng OBS ở bước `stop_obs_stream`. Việc tắt live chạy cả khi BE không bật đọc bình luận qua chatroom.
+4. Tới `expected_live_at` (giờ kết thúc ở BE), lịch sang `ending`: BE đóng phiên và trả `ended_chat_room_id` (kể cả khi phiên thu bình luận đã đóng trước đó); vòng 5s thấy lịch `ending` thì tắt live ngay, và trong lúc live do extension bật còn chạy thì cứ 10s (`GO_LIVE_END_CHECK_MS`) hỏi `manual_session_status` một lần, vì trạng thái `ending` chỉ kéo dài vài giây nên dễ bị lỡ (mục "Kết thúc live"; không tìm được tab theo ChatroomID thì dùng tab đã tự lên live). App dừng OBS ở bước `stop_obs_stream`. Việc tắt live chạy cả khi BE không bật đọc bình luận qua chatroom.
 
 Lịch test nên dài ít nhất ~20 phút: BE chỉ thử lại một bước lỗi khi sau lần thử vẫn còn ≥ 15 phút trước giờ kết thúc.
 
-Bước lỗi thì gọi `…/fail-frontend` (BE tự thử lại, giao lại bước đó) và không thử lại lượt đó trong 60s. Kết quả gần nhất hiện ở dòng dưới công tắc. Phải mở sẵn tab Kênh người bán (đã đăng nhập shop) trên máy có extension.
+Bước lỗi thì gọi `…/fail-frontend` và không thử lại lượt đó trong 60s. BE thử lại mỗi 60s trong 30 phút. Kết quả gần nhất hiện ở dòng dưới công tắc. Phải mở sẵn tab Kênh người bán (đã đăng nhập shop) trên máy có extension.
+
+Mã lỗi gửi kèm (`src/shared/config.js`, `GO_LIVE_ERR_*`) để BE xử lý đúng:
+
+- `EXTENSION_SESSION_STALE`: phiên đã chuẩn bị không còn là phiên nháp, chưa chuẩn bị, hoặc khác phiên lịch đang chờ → BE quay lại bước **Chuẩn bị** (phiên mới, key mới cho OBS).
+- `EXTENSION_NO_STREAM`: không thấy nút "Bắt đầu" (Shopee chưa nhận luồng OBS) hoặc `/live` trả 200 mà phiên vẫn nháp → BE cho app làm lại các bước OBS rồi bấm lại.
+- `EXTENSION_LIVE_ELSEWHERE` (đang live ở thiết bị khác), `EXTENSION_SELLER_TAB_MISSING` (chưa mở tab Kênh người bán / chưa đăng nhập Shopee Live), `EXTENSION_ITEM_SET_NOT_FOUND`, `EXTENSION_CONFIG_MISSING` (thiếu tiêu đề/ảnh bìa) → BE gửi cảnh báo ngay, vẫn thử lại.
+
+Trước khi bấm "Bắt đầu", extension hỏi Shopee phiên đang thế nào. Lượt trước đã bấm (Shopee nhận `/live`) mà phiên đã rời trạng thái nháp thì báo xong luôn, không bấm lại và không báo phiên chết: chuẩn bị lại sẽ gửi key mới cho OBS và cắt sóng live đang chạy. Vì vậy **Chuẩn bị** cũng từ chối khi phiên extension đã bấm vẫn đang live. Sau khi bấm, extension chờ xác nhận lên sóng tối đa 40s (`LIVE_ON_AIR_CONFIRM_MS`).
+
+Nút **Chuẩn bị** (bấm tay) bị chặn khi có lịch đã chuẩn bị phiên mà chưa lên live, vì phiên tay sẽ đè lên phiên của lịch.
+
+Kiểm tra: `node --test tests/*.mjs` (`tests/go-live-start.test.mjs` mô phỏng các trường hợp khi bấm "Bắt đầu").
 
 ## Theo dõi bắt đầu / kết thúc live (kể cả bấm tay)
 
