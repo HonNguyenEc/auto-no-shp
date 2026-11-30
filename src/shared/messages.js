@@ -7,6 +7,8 @@ export const MSG = Object.freeze({
   LIST_SCHEDULES: "schedules/list",
   LIVE_FIND_END: "live/find-end",
   LIVE_END: "live/end",
+  LIVE_ITEMS_GET: "live/items-get",
+  LIVE_ITEMS_FETCH: "live/items-fetch",
   CAPTURE_TAB: "capture/tab",
   MANUAL_STATUS: "manual/status",
   MANUAL_START: "manual/start",

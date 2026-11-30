@@ -11,6 +11,7 @@ import {
 } from "./api/manual-session-api.js";
 import { listSchedules } from "./api/schedule-api.js";
 import { endLive, findEndLiveTarget } from "./live/end-live.js";
+import { fetchLiveItems, getCachedLiveItems } from "./live/live-items.js";
 import { runAutoOnce } from "./auto/chatroom-auto.js";
 import { markChatroomEnded } from "./auto/live-end-auto.js";
 import { getTabChatroom } from "./capture/chatroom.js";
@@ -44,6 +45,10 @@ export const handlers = {
     if (res.ended) await markChatroomEnded(await getTabChatroom(tabId));
     return res;
   },
+
+  [MSG.LIVE_ITEMS_GET]: () => getCachedLiveItems(),
+
+  [MSG.LIVE_ITEMS_FETCH]: () => fetchLiveItems(),
 
   [MSG.LIST_BRANDS]: () => listBrandOptions(),
 

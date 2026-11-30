@@ -8,6 +8,17 @@ const KEY_PREFS = "prefs";
 const KEY_AUTO_REPORT = "autoReport";
 // autoEnded: { chatrooms: { [chatroomId]: { at, ended, attempts } } } — live đã (thử) kết thúc.
 const KEY_AUTO_ENDED = "autoEnded";
+// liveItems: { sessionId, fetchedAt, products: [{ itemId, shopId, name, image, ... }] }
+// — danh sách sản phẩm lấy lần gần nhất từ trang live, dùng cho pin.
+const KEY_LIVE_ITEMS = "liveItems";
+
+export async function getLiveItems() {
+  return (await chrome.storage.local.get(KEY_LIVE_ITEMS))[KEY_LIVE_ITEMS] || null;
+}
+
+export async function setLiveItems(value) {
+  await chrome.storage.local.set({ [KEY_LIVE_ITEMS]: value });
+}
 
 export async function getSession() {
   return (await chrome.storage.local.get(KEY_SESSION))[KEY_SESSION] || null;

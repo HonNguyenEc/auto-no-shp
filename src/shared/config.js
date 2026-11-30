@@ -27,6 +27,13 @@ export const LIVE_END_PATH = (sessionId) => `/webapi/v1/session/${encodeURICompo
 export const LIVE_END_URL_PATTERN = "*://live.shopee.vn/webapi/v1/session/*/end";
 export const LIVE_END_WAIT_MS = 15000;
 
+// Sản phẩm trong giỏ của phiên live (dùng cho pin):
+//   GET https://live.shopee.vn/webapi/v1/session/<id>/host/items?visible=true&offset=0&limit=1000
+export const LIVE_ITEMS_PAGE_SIZE = 1000;
+export const LIVE_ITEMS_MAX_PAGES = 10;
+export const LIVE_ITEMS_PATH = (sessionId, offset, limit) =>
+  `/webapi/v1/session/${encodeURIComponent(sessionId)}/host/items?visible=true&offset=${offset}&limit=${limit}`;
+
 // Tự lấy ChatroomID (BE bật đọc bình luận qua chatroom cho brand).
 export const AUTO_ALARM = "auto-chatroom";
 export const AUTO_PERIOD_MINUTES = 0.5; // Chrome cho phép tối thiểu 30s
