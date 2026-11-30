@@ -3,7 +3,8 @@ import { MSG } from "../../shared/messages.js";
 import { $, el, setMsg } from "../lib/dom.js";
 import { call } from "../lib/rpc.js";
 
-let cached = null; // { sessionId, fetchedAt, total, products }
+let cached = null; // { brandId, setId, sessionId, fetchedAt, total, products }
+let getBrandId = () => "";
 let pinnedId = ""; // sản phẩm ghim thành công gần nhất (trong lần mở popup này)
 
 const vnd = new Intl.NumberFormat("vi-VN");
@@ -13,7 +14,7 @@ async function pin(product, btn) {
   btn.disabled = true;
   setMsg(msg, `Đang ghim ${product.name}…`);
   try {
-    await call(MSG.LIVE_ITEM_PIN, { itemId: product.itemId });
+    await call(MSG.LIVE_ITEM_PIN, { brandId: getBrandId(), itemId: product.itemId });
     pinnedId = product.itemId;
     setMsg(msg, `Đã ghim: ${product.name}`, "ok");
     render();
@@ -32,8 +33,15 @@ function render() {
     : products;
 
   $("items-meta").textContent = cached
-    ? `Phiên ${cached.sessionId} · ${cached.total} sản phẩm · lấy lúc ${new Date(cached.fetchedAt).toLocaleTimeString("vi-VN")}`
-    : "Chưa lấy danh sách.";
+    ? [
+        `Phiên ${cached.sessionId}`,
+        cached.setId ? `bộ ${cached.setId}` : "",
+        `${cached.total} sản phẩm`,
+        `lấy lúc ${new Date(cached.fetchedAt).toLocaleTimeString("vi-VN")}`,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "Chưa có danh sách của brand này (hoặc bộ sản phẩm vừa đổi). Bấm Lấy danh sách.";
 
   list.replaceChildren(
     ...shown.map((p) => {
@@ -66,7 +74,7 @@ async function fetchItems() {
   btn.disabled = true;
   setMsg(msg, "Đang lấy sản phẩm từ trang live…");
   try {
-    cached = await call(MSG.LIVE_ITEMS_FETCH);
+    cached = await call(MSG.LIVE_ITEMS_FETCH, { brandId: getBrandId() });
     setMsg(msg, cached.total ? "" : "Phiên live chưa có sản phẩm nào trong giỏ.");
     render();
   } catch (e) {
@@ -110,7 +118,9 @@ async function loadPinAuto() {
   }
 }
 
-export function bindProducts() {
+// `brandIdFn`: brand đang chọn ở popup (danh sách lưu theo brand).
+export function bindProducts(brandIdFn) {
+  getBrandId = brandIdFn;
   $("items-fetch-btn").addEventListener("click", fetchItems);
   $("items-search").addEventListener("input", render);
   $("pin-auto-toggle").addEventListener("change", async (e) => {
@@ -127,7 +137,7 @@ export function bindProducts() {
 
 export async function loadCachedProducts() {
   try {
-    cached = await call(MSG.LIVE_ITEMS_GET);
+    cached = await call(MSG.LIVE_ITEMS_GET, { brandId: getBrandId() });
   } catch {
     cached = null;
   }

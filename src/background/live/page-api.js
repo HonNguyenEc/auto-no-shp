@@ -5,17 +5,26 @@
 // bị 403 `90309999`; gọi trong trang (world MAIN) thì dùng cookie và SDK của chính trang.
 
 import { LIVE_TAB_PATTERN } from "../../shared/config.js";
+import { beginOwnRequest, endOwnRequest, getPageClientInfo } from "../capture/client-info.js";
 
-// Chạy trong trang (chrome.scripting) nên phải tự chứa mọi thứ.
-async function pageFetch(path, method, jsonBody) {
+// Chạy trong trang (chrome.scripting) nên phải tự chứa mọi thứ. `clientInfo`: header client-info thật
+// của trang (capture/client-info.js); chưa bắt được thì đoán device_id như trang lưu.
+async function pageFetch(path, method, jsonBody, clientInfo) {
   const cookie = (name) => {
     const m = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
     return m ? decodeURIComponent(m[1]) : "";
   };
-  const deviceId = cookie("LIVE_STREAMING_UUID_KEY") || cookie("SPC_F");
+  const stored = (key) => {
+    try {
+      return localStorage.getItem(key) || "";
+    } catch {
+      return "";
+    }
+  };
+  const deviceId = stored("LIVE_STREAMING_UUID_KEY") || cookie("LIVE_STREAMING_UUID_KEY") || cookie("SPC_F");
   const headers = {
     accept: "application/json, text/plain, */*",
-    "client-info": `platform=9;device_id=${deviceId};language=vi`,
+    "client-info": clientInfo || `platform=9;device_id=${deviceId};language=vi`,
   };
   if (jsonBody !== null) headers["content-type"] = "application/json";
   try {
@@ -40,13 +49,20 @@ async function pageFetch(path, method, jsonBody) {
 
 // `body`: object gửi dạng JSON (hoặc bỏ trống). → { status, body }
 export async function callLivePage(tabId, path, method = "GET", body = undefined) {
-  const [res] = await chrome.scripting.executeScript({
-    target: { tabId },
-    world: "MAIN",
-    func: pageFetch,
-    args: [path, method, body === undefined ? null : JSON.stringify(body)],
-  });
-  return res?.result || { status: 0, body: "Không chạy được trong trang" };
+  const clientInfo = await getPageClientInfo();
+  if (!clientInfo) console.warn("[page-api] chưa bắt được client-info của trang, dùng device_id đoán", { path });
+  beginOwnRequest();
+  try {
+    const [res] = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: "MAIN",
+      func: pageFetch,
+      args: [path, method, body === undefined ? null : JSON.stringify(body), clientInfo],
+    });
+    return res?.result || { status: 0, body: "Không chạy được trong trang" };
+  } finally {
+    endOwnRequest();
+  }
 }
 
 // Shopee webapi trả { err_code, err_msg, data } (có nơi dùng `code`/`msg`).
@@ -64,6 +80,26 @@ export function shopeeError({ status, body }) {
     return `HTTP ${status}${code !== undefined ? `, code ${code}` : ""}${msg ? `: ${msg}` : ""}`;
   }
   return `HTTP ${status}${body ? `: ${body}` : ""}`;
+}
+
+// Chờ request khớp `urlPattern` của tab hoàn tất (do trang tự gọi). `method` (vd "POST"): chỉ tính
+// request đúng method — trang có thể GET cùng đường dẫn để hỏi trạng thái. → HTTP status | 0 (lỗi mạng) | null (hết giờ)
+export function watchRequest(tabId, urlPattern, timeoutMs, method = "") {
+  return new Promise((resolve) => {
+    const filter = { urls: [urlPattern], tabId };
+    const done = (status) => {
+      clearTimeout(timer);
+      chrome.webRequest.onCompleted.removeListener(onCompleted);
+      chrome.webRequest.onErrorOccurred.removeListener(onError);
+      resolve(status);
+    };
+    const wanted = (d) => !method || d.method === method;
+    const onCompleted = (d) => wanted(d) && done(d.statusCode);
+    const onError = (d) => wanted(d) && done(0);
+    const timer = setTimeout(() => done(null), timeoutMs);
+    chrome.webRequest.onCompleted.addListener(onCompleted, filter);
+    chrome.webRequest.onErrorOccurred.addListener(onError, filter);
+  });
 }
 
 export function sessionIdOf(url) {

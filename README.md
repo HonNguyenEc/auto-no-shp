@@ -39,7 +39,8 @@ GET https://live.shopee.vn/webapi/v1/session/<id>/host/items?visible=true&offset
 ```
 
 - Lấy theo trang 1000 sản phẩm, tối đa 10 trang.
-- Mỗi sản phẩm được chuẩn hoá thành `{ itemId, shopId, name, image, price, stock, position, raw }`, lưu ở `chrome.storage.local` khoá `liveItems`. `raw` là object gốc Shopee trả về (`id` = số thứ tự trong giỏ, `item_id`, `name`, `image`, `price_min` tính bằng VND, `item_basic`, `models`…), giữ nguyên để pin.
+- Mỗi sản phẩm được chuẩn hoá thành `{ itemId, shopId, name, image, price, stock, position, raw }`, lưu ở `chrome.storage.local` khoá `liveItems`, **theo brand**, kèm bộ sản phẩm của brand lúc lấy (`active_item_set_id` trong `GET /brands/{brand_id}/livestream/config`, nhớ 60s).
+- Bộ sản phẩm của brand đổi thì danh sách cũ bị bỏ, không giữ lại: popup báo bấm **Lấy danh sách**, Pin theo BE tự lấy lại. **Chuẩn bị** (tự lên live) đọc bộ mới ngay nên bỏ danh sách cũ luôn, không chờ 60s. `raw` là object gốc Shopee trả về (`id` = số thứ tự trong giỏ, `item_id`, `name`, `image`, `price_min` tính bằng VND, `item_basic`, `models`…), giữ nguyên để pin.
 - Popup hiện danh sách lần lấy gần nhất (tên, item ID, giá, tồn kho), tìm được theo tên hoặc item ID.
 - Chưa gửi về BE: BE chưa có endpoint nhận danh sách sản phẩm của shop không dùng Open API.
 
@@ -63,6 +64,52 @@ Với phiên chatroom (manual), BE vẫn chấm bình luận và quyết định
 
 Vòng poll chạy trong service worker (không phụ thuộc tab live có đang được xem hay không); alarm 30s và sự kiện mở tab live khởi động lại vòng poll nếu Chrome tắt service worker. Cần bản backend có endpoint `pin-signal`.
 
+## Tự lên live
+
+Gọi API của trang `live.shopee.vn` ngay trong tab đó, như trang tự làm (SDK của trang gắn header chống bot). Không bấm gì trên trang.
+
+Mở trang Kênh người bán `banhang.shopee.vn/creator-center/insight/live/list` (đã đăng nhập shop). Chưa có tab `live.shopee.vn` thì extension mở trang thiết lập `live.shopee.vn/pc/setup?from=seller_center` ở nền, ngay cạnh tab Kênh người bán (như nút **Bắt đầu Livestream**), chờ trang tải xong rồi gọi API trong tab đó. Tab banhang không gọi thẳng được API `live.shopee.vn`: khác origin và không có SDK chống bot của trang live. Chỉ dùng tab `live.shopee.vn/pc/…`: JS của app live trên các trang đó gắn `X-Livestreaming-Auth`, `af-ac-enc-dat` (chữ ký từng request) vào `fetch` của trang. Trang gốc `live.shopee.vn/` không có, nên `host/items` bị 403 `90309999`.
+
+Shopee không có bước tạo phiên: mỗi tài khoản luôn có một **phiên nháp** (`status: 0`) và trang thiết lập chỉ sửa phiên đó.
+
+**Chuẩn bị**:
+
+1. Đọc thông tin lên live BE lưu cho brand: `GET /brands/{brand_id}/livestream/config` → `live_title`, `live_description`, `live_cover_image_url`, `live_is_test`, `active_item_set_id`.
+2. `GET /webapi/v1/session` → phiên nháp (`session_id`, `device_id`, `chatroom_id`). Phiên không ở trạng thái nháp thì dừng.
+3. `PUT /webapi/v1/session/<id>` `{session, title, cover_pic, description, product_type, device_id, subtitle, is_test, is_buy_box}`. Tiêu đề thay `{{now.date()}}` bằng ngày giờ VN `dd.MM` như BE; BE thiếu tiêu đề thì giữ tiêu đề của phiên nháp. Ảnh bìa là mã ảnh Shopee: chỉ dùng ảnh của BE khi URL là ảnh Shopee (`…/file/vn-11134104-…`), không thì giữ ảnh của phiên nháp (chưa có API tải ảnh lên).
+4. Có `active_item_set_id` thì: `GET …/product_set` tìm bộ đó (`set_id`), `POST …/product_set/attach` `{set_id: [<id>]}` (attach lưu giỏ luôn ở Shopee), rồi đọc toàn bộ giỏ `GET …/host/items?session=<id>&limit=1000&offset=0` để báo số sản phẩm. Trang còn gọi `PUT …/items` khi bấm **Tiếp theo**, extension bỏ bước này (xem "Chữ ký của app live" bên dưới).
+5. URL/key đẩy luồng: chuyển tab sang trang xem trước `live.shopee.vn/pc/preview?session=<id>`. Trang tự gọi `GET …/preview` (đủ chữ ký) và hiện ô URL (`rtmp://push-tx.lvb.shopee.vn/live/`) và Key (`vn-live-…?txSecret=…`), extension bấm hai nút **Copy** cạnh URL và Key, trong lúc bấm tạm bắt chữ trang chép vào clipboard (`navigator.clipboard.writeText` / `document.execCommand("copy")`), bấm xong trả lại như cũ. Không bắt được thì đọc chữ URL/Key hiện trên trang.
+6. Gửi về BE cho app OBS: `PUT /brands/{brand_id}/obs/stream-config` `{server_url, stream_key}`. API này BE chỉ cho admin; tài khoản shop bị 403 thì popup báo, key vẫn hiện trong popup.
+
+**Bắt đầu live** (bấm hai lần, sau khi OBS đã đẩy luồng): trên trang xem trước của phiên, bấm nút **Bắt đầu** (cùng nút xác nhận nếu có). Trang tự gọi `POST …/live` với đủ chữ ký; extension coi là thành công khi request `/live` của tab trả HTTP 200. Xong thì tab ở `live.shopee.vn/pc/live?session=<id>` để pin, kết thúc live và lấy chatroom chạy như cũ. Phiên đã live hoặc kết thúc ở chỗ khác thì trang không còn nút **Bắt đầu**: báo lỗi, không bấm gì.
+
+**Chữ ký của app live.** Request của chính trang có thêm `X-Livestreaming-Auth` và `X-LS-SZ-TOKEN`, ký riêng từng request bằng client riêng của app. Request extension gọi bằng `fetch` trong trang chỉ có header của SDK chống bot (`x-sap-sec`, `af-ac-enc-dat`…). Mở trang bằng URL không phải nguyên nhân: request của trang trong cùng tab vẫn đủ header.
+
+| API | Không có chữ ký của app |
+| --- | --- |
+| `GET session`, `PUT session/<id>`, `product_set`, `product_set/attach`, `host/items` | được |
+| `PUT session/<id>/items` | `7913016 ErrorSVFailed`: extension bỏ, attach đã lưu giỏ |
+| `GET session/<id>/preview` | `7940003` "phần mềm hỗ trợ livestream không hợp lệ": để trang xem trước tự gọi, đọc URL/Key trên trang |
+| `POST session/<id>/live` | không gọi: bấm nút **Bắt đầu** để trang tự gọi |
+
+Extension không tự tạo chữ ký và không giả lập các bước kiểm tra bot của trang (`cbauth/…`). API nào cần chữ ký thì để chính trang gọi. `7940003` là Shopee đánh dấu thiết bị dùng phần mềm hỗ trợ livestream: nên hạn chế gọi thêm các API thiếu chữ ký trên tài khoản đó.
+
+Log ở console service worker với tiền tố `[go-live]`.
+
+## Ghi API Shopee (dò luồng tự lên live)
+
+Luồng tự lên live (tạo phiên, gắn giỏ hàng, lấy URL/key đẩy luồng) sẽ gọi API của trang như các phần trên. Trước khi viết, cần biết trang gọi API nào với body ra sao. Thẻ **Ghi API Shopee** ghi lại các API đó:
+
+1. Bật **Ghi**. Extension gắn `chrome.debugger` (Network) vào mọi tab `*.shopee.vn`, kể cả tab mở sau đó. Chrome hiện thanh "đang gỡ lỗi trình duyệt"; bấm Huỷ trên thanh đó là dừng ghi.
+2. Tự làm một lượt: `banhang.shopee.vn/creator-center/insight/live/list` → **Bắt đầu Livestream** → điền tiêu đề, ảnh bìa, mô tả, thêm sản phẩm → **Tiếp theo** → trang có URL/Key → **Bắt đầu**.
+3. Tắt **Ghi**, bấm **Tải log (JSON)**.
+
+Mỗi dòng log là một điều hướng trang (`kind: "page"`, để biết nút mở trang nào) hoặc một API (`kind: "api"`: method, URL, header request trừ cookie, body request, HTTP status, body response). Chỉ ghi XHR/fetch tới `/api/` và `/webapi/` của `*.shopee.vn`, bỏ log/tracking và API bình luận. Giữ 400 request gần nhất, body dài hơn 30.000 ký tự bị cắt.
+
+Nút **Bắt đầu Livestream** ở banhang mở trang thiết lập ở tab mới, nên DevTools của tab cũ không thấy request nào. Recorder thì vẫn thấy. Recorder không chèn JS vào trang, nên SDK chống bot của Shopee không thấy gì lạ.
+
+Log có key đẩy luồng (`txSecret`) và header phiên của trang, chỉ gửi cho người cần xem. Log ở console service worker với tiền tố `[api-rec]`.
+
 ## Tự lấy ChatroomID
 
 BE quyết định brand nào đọc bình luận qua chatroom:
@@ -81,6 +128,8 @@ Cùng vòng 30s, extension tắt live Shopee của phiên manual BE đang thu, t
 
 1. **Chính: tới giờ kết thúc của lịch.** Một lịch Shopee hôm nay của brand vừa qua `expected_live_at` + `duration_minutes` (trễ tối đa 30 phút; bỏ qua lịch `cancelled`). Tắt xong thì gọi `end_manual_session` để BE dừng thu.
 2. **Lệnh từ BE: admin bấm kết thúc.** BE đóng phiên manual và trả `ended_chat_room_id` trong `manual_session_status` khi admin bấm **End now** trên lịch, gọi `end_manual_session` (**Dừng thu bình luận**), hoặc pipeline lịch chạy bước kết thúc. Extension tắt live ngay ở vòng kế tiếp.
+
+Shopee trả `ErrorStreamSessionIsInit` (phiên nháp, chưa từng live) thì extension không bấm nút "Kết thúc" và không thử lại chatroom đó: người dùng có thể đang bấm **Bắt đầu**, và nút "Kết thúc" vừa hiện ra là của chính phiên vừa lên live.
 
 Mỗi chatroom chỉ tắt một lần và không bị gửi lại về BE (BE cũng trả 409 cho `attach_chatroom` với chatroom đã kết thúc). Phiên manual tự dừng vì chatroom lỗi kéo dài (safety net của worker) **không** tắt live. Log ở console service worker với tiền tố `[auto-end]`.
 
@@ -107,6 +156,8 @@ Extension gửi chatroom của bất kỳ trang live Shopee nào đang mở cho 
 | Gửi ChatroomID | `POST /brands/{brand_id}/livestream/start_manual_session` `{chat_room_id}` |
 | Dừng thu | `POST /brands/{brand_id}/livestream/end_manual_session` |
 | Gắn chatroom (brand ưu tiên chatroom) | `POST /brands/{brand_id}/livestream/attach_chatroom` `{chat_room_id}` |
+| Thông tin lên live của brand | `GET /brands/{brand_id}/livestream/config` |
+| URL/key đẩy luồng cho OBS | `PUT /brands/{brand_id}/obs/stream-config` `{server_url, stream_key}` (BE chỉ cho admin) |
 | Tín hiệu pin (phiên chatroom) | `GET /brands/{brand_id}/livestream/pin-signal` → `{item_id, chat_room_id, created_at}` hoặc 204 |
 
 Thêm backend mới: sửa `BACKENDS` trong `src/shared/config.js` và thêm host vào `host_permissions` của `manifest.json`.
@@ -130,6 +181,7 @@ src/
       schedule-api.js
       manual-session-api.js
       pin-signal-api.js    đọc tín hiệu pin của BE
+      go-live-api.js       thông tin lên live của brand, gửi URL/key cho OBS
     auto/
       chatroom-auto.js     alarm 30s: tự gửi ChatroomID của tab live đang mở (attach_chatroom)
       pin-signal-auto.js   poll 2s tín hiệu pin của BE rồi pin trên trang live
@@ -139,14 +191,16 @@ src/
       end-live.js          kết thúc live (API của trang, không được thì bấm nút)
       live-items.js        danh sách sản phẩm phiên live
       live-pin.js          pin sản phẩm lên live (POST /show)
+      go-live.js           tự lên live: chuẩn bị phiên nháp, lấy URL/key, POST /live
     capture/
       chatroom.js          bắt ChatroomID bằng webRequest, đọc Resource Timing của trang
       page-capture.js      cookie + ChatroomID của tab hiện tại
+      api-recorder.js      ghi API các trang Shopee gọi (chrome.debugger), dò luồng lên live
   popup/
     popup.html / popup.css
     index.js               chọn màn đăng nhập hoặc màn chính
     lib/                   rpc tới service worker, helper DOM
-    views/                 login-view.js, main-view.js
+    views/                 login-view.js, main-view.js, products-view.js, recorder-view.js, go-live-view.js
 ```
 
 ## Cách lấy ChatroomID
@@ -160,3 +214,26 @@ Trang live tự gọi `chatroom-live.shopee.vn/api/v1/fetch/chatroom/<SPIM-…>/
 ## Cookie
 
 Extension lấy toàn bộ cookie của tab (kể cả `HttpOnly`) nhưng **chưa gửi BE** vì BE chưa có endpoint nhận cookie. Cookie đầy đủ chỉ được log ở console service worker (`chrome://extensions` → Livestream Connector → **service worker**). Popup chỉ hiện số lượng cookie. Khi gửi về BE, chỉ nên gửi `SPC_SC_SESSION` (xem `monitor-livestream/docs/shopee-cookie-flow.md`).
+
+## Tự lên live theo lịch
+
+BE bật `extension_go_live` cho brand (shop không dùng Shopee Open API). Bật **Tự lên live theo lịch** trong thẻ "Tự lên live" (mặc định bật). Service worker gọi `GET /live-schedules/active?brand_id=…&platform=shopee` mỗi 5s và làm bước pipeline đang chờ extension (`status = waiting_fe`):
+
+1. Tới giờ lịch, BE giao `create_session`: extension chạy **Chuẩn bị** như nút tay. Lần này URL/key phải gửi được về BE, không thì báo lỗi. Xong thì `POST /live-schedules/{id}/tasks/{task_id}/complete-frontend` với `{ stream_config_source: "obs_stream_config", shopee_session_id, chat_room_id }`.
+2. App OBS kết nối OBS, lấy URL/key ở `GET /obs/stream-config`, bắt đầu đẩy luồng.
+3. BE giao `start_live_session`: extension kiểm tra phiên đã chuẩn bị đúng `shopee_session_id`, mở trang xem trước, chờ nút "Bắt đầu" bật (tối đa 45s), bấm, và xác nhận `/live` trả 200. Báo xong kèm `chat_room_id`, BE bắt đầu thu bình luận.
+   ChatroomID báo về là cái trang live thật sự gọi (`SPIM-…`, bắt sau khi bấm), để BE thu bình luận và lúc tắt live tìm đúng tab.
+4. Tới `expected_live_at` (giờ kết thúc ở BE), lịch sang `ending`: BE đóng phiên và trả `ended_chat_room_id`; vòng 5s thấy lịch `ending` thì tắt live ngay (mục "Kết thúc live"; không tìm được tab theo ChatroomID thì dùng tab đã tự lên live). App dừng OBS ở bước `stop_obs_stream`. Việc tắt live chạy cả khi BE không bật đọc bình luận qua chatroom.
+
+Lịch test nên dài ít nhất ~20 phút: BE chỉ thử lại một bước lỗi khi sau lần thử vẫn còn ≥ 15 phút trước giờ kết thúc.
+
+Bước lỗi thì gọi `…/fail-frontend` (BE tự thử lại, giao lại bước đó) và không thử lại lượt đó trong 60s. Kết quả gần nhất hiện ở dòng dưới công tắc. Phải mở sẵn tab Kênh người bán (đã đăng nhập shop) trên máy có extension.
+
+## Theo dõi bắt đầu / kết thúc live (kể cả bấm tay)
+
+`src/background/capture/live-watch.js` nghe các request trang live.shopee.vn tự gọi, `POST …/session/<id>/live` và `POST …/session/<id>/end` (HTTP 200 coi là thành công):
+
+- **Bắt đầu**: đúng phiên đã chuẩn bị thì ghi "đã bắt đầu"; phiên khác thì phiên đã chuẩn bị là đồ cũ, xoá đi.
+- **Kết thúc** (người dùng bấm tay, hoặc extension tự tắt): xoá phiên đã chuẩn bị (URL/key của phiên đó đã chết), đánh dấu chatroom đã kết thúc, rồi báo BE. Lịch đang `live` thì `POST /live-schedules/{id}/end-now` (BE đóng phiên thu bình luận, app dừng OBS). Không có lịch thì `end_manual_session`. Lịch đã `ending` thì thôi.
+
+Trước khi bấm **Bắt đầu live** (tay hoặc theo lịch), extension hỏi Shopee phiên nháp hiện tại. Nếu không còn là phiên đã chuẩn bị, extension xoá nó và báo bấm Chuẩn bị lại để lấy URL/key mới.

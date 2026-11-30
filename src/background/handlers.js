@@ -1,6 +1,6 @@
 import { CHATROOM_WAIT_MS } from "../shared/config.js";
 import { MSG } from "../shared/messages.js";
-import { getAutoReport, getPinReport, getPrefs, getSession, setPrefs } from "../shared/storage.js";
+import { getAutoReport, getGoLiveReport, getPinReport, getPrefs, getSession, setPrefs } from "../shared/storage.js";
 import { login, logout } from "./api/auth-api.js";
 import { listBrandOptions } from "./api/brand-api.js";
 import {
@@ -13,11 +13,14 @@ import { listSchedules } from "./api/schedule-api.js";
 import { endLive, findEndLiveTarget } from "./live/end-live.js";
 import { fetchLiveItems, getCachedLiveItems } from "./live/live-items.js";
 import { pinLiveItem } from "./live/live-pin.js";
+import { getPreparedLive, prepareLive, startLive } from "./live/go-live.js";
 import { ensurePinLoop } from "./auto/pin-signal-auto.js";
+import { ensureGoLiveLoop } from "./auto/go-live-auto.js";
 import { runAutoOnce } from "./auto/chatroom-auto.js";
 import { markChatroomEnded } from "./auto/live-end-auto.js";
 import { getTabChatroom } from "./capture/chatroom.js";
 import { captureTab } from "./capture/page-capture.js";
+import { clearRecordedLog, getRecordedLog, getRecorderState, setRecording } from "./capture/api-recorder.js";
 
 function requireText(value, name) {
   const text = String(value ?? "").trim();
@@ -48,11 +51,11 @@ export const handlers = {
     return res;
   },
 
-  [MSG.LIVE_ITEMS_GET]: () => getCachedLiveItems(),
+  [MSG.LIVE_ITEMS_GET]: ({ brandId }) => getCachedLiveItems(brandId),
 
-  [MSG.LIVE_ITEMS_FETCH]: () => fetchLiveItems(),
+  [MSG.LIVE_ITEMS_FETCH]: ({ brandId }) => fetchLiveItems(requireText(brandId, "brand")),
 
-  [MSG.LIVE_ITEM_PIN]: ({ itemId }) => pinLiveItem(itemId),
+  [MSG.LIVE_ITEM_PIN]: ({ brandId, itemId }) => pinLiveItem(itemId, { brandId: requireText(brandId, "brand") }),
 
   [MSG.PIN_AUTO_GET]: async () => ({ enabled: (await getPrefs()).autoPin, report: await getPinReport() }),
 
@@ -87,4 +90,26 @@ export const handlers = {
   },
 
   [MSG.AUTO_RUN]: () => runAutoOnce(),
+
+  [MSG.GO_LIVE_GET]: () => getPreparedLive(),
+
+  [MSG.GO_LIVE_PREPARE]: ({ brandId }) => prepareLive(requireText(brandId, "brand")),
+
+  [MSG.GO_LIVE_START]: () => startLive(),
+
+  [MSG.GO_LIVE_AUTO_GET]: async () => ({ enabled: (await getPrefs()).autoGoLive, report: await getGoLiveReport() }),
+
+  [MSG.GO_LIVE_AUTO_SET]: async ({ enabled }) => {
+    await setPrefs({ autoGoLive: Boolean(enabled) });
+    if (enabled) ensureGoLiveLoop(); // không chờ: vòng poll chạy nền
+    return { enabled: Boolean(enabled) };
+  },
+
+  [MSG.REC_GET]: () => getRecorderState(),
+
+  [MSG.REC_SET]: ({ enabled }) => setRecording(enabled),
+
+  [MSG.REC_LOG]: () => getRecordedLog(),
+
+  [MSG.REC_CLEAR]: () => clearRecordedLog(),
 };

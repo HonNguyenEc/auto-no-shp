@@ -1,0 +1,154 @@
+// Tự lên live theo lịch: pipeline lịch của BE giao cho extension hai bước (status waiting_fe) với
+// shop không Open API mà BE bật extension_go_live:
+//   1. create_session: chuẩn bị phiên nháp + bộ sản phẩm, đọc URL/key đẩy luồng trên trang và lưu
+//      vào stream-config của BE. Báo xong kèm stream_config_source để app OBS biết lấy key ở đó.
+//   2. start_live_session: BE chỉ giao sau khi app OBS đã đẩy luồng (connect/apply key/start stream).
+//      Bấm "Bắt đầu" trên trang xem trước, báo xong kèm chat_room_id để BE bắt đầu thu bình luận.
+// Tắt live lúc hết giờ đi đường cũ (live-end-auto.js: ended_chat_room_id hoặc giờ kết thúc lịch).
+//
+// Vòng poll chạy trong service worker khi đã đăng nhập, đã chọn brand và bật "Tự lên live theo lịch";
+// mỗi vòng gọi API nên service worker không bị tắt. Alarm 30s khởi động lại vòng nếu Chrome vẫn tắt.
+
+import {
+  GO_LIVE_ALARM,
+  GO_LIVE_ERR_PREPARE,
+  GO_LIVE_ERR_START,
+  GO_LIVE_ERROR_BACKOFF_MS,
+  GO_LIVE_ERROR_MAX_CHARS,
+  GO_LIVE_POLL_MS,
+  GO_LIVE_TASK_COOLDOWN_MS,
+  GO_LIVE_TASK_PREPARE,
+  GO_LIVE_TASK_START,
+  STREAM_CONFIG_SOURCE_OBS,
+  SCHEDULE_STATUS_ENDING,
+  TASK_STATUS_WAITING_FE,
+} from "../../shared/config.js";
+import { getPrefs, getSession, setGoLiveReport } from "../../shared/storage.js";
+import { getManualStatus } from "../api/manual-session-api.js";
+import { completeTask, failTask, listActiveSchedules } from "../api/pipeline-api.js";
+import { prepareLive, startLive } from "../live/go-live.js";
+import { maybeEndLive } from "./live-end-auto.js";
+
+const STEPS = [GO_LIVE_TASK_PREPARE, GO_LIVE_TASK_START];
+const STEP_LABEL = { [GO_LIVE_TASK_PREPARE]: "Chuẩn bị phiên", [GO_LIVE_TASK_START]: "Bắt đầu live" };
+
+let running = false;
+// `${taskId}:${attempt}` → lúc lỗi: lượt đó đã báo fail, chờ BE giao lượt mới.
+const failedAt = new Map();
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// → brandId nếu nên poll, không thì "".
+async function pollTarget() {
+  const [session, prefs] = await Promise.all([getSession(), getPrefs()]);
+  if (!session?.accessToken || !prefs.autoGoLive || !prefs.brandId) return "";
+  return prefs.brandId;
+}
+
+// Bước đang chờ extension, theo thứ tự của pipeline. → { schedule, task } | null
+function waitingStep(schedules) {
+  for (const schedule of schedules) {
+    const tasks = [...(schedule.tasks || [])].sort((a, b) => a.position - b.position);
+    const task = tasks.find((t) => t.status === TASK_STATUS_WAITING_FE && STEPS.includes(t.task_type));
+    if (task) return { schedule, task };
+  }
+  return null;
+}
+
+const taskKey = (task) => `${task.id}:${task.attempt}`;
+
+function coolingDown(task) {
+  const at = failedAt.get(taskKey(task));
+  if (!at) return false;
+  if (Date.now() - at < GO_LIVE_TASK_COOLDOWN_MS) return true;
+  failedAt.delete(taskKey(task));
+  return false;
+}
+
+async function runPrepare(brandId) {
+  const r = await prepareLive(brandId, { requireStreamConfig: true });
+  return {
+    output: {
+      stream_config_source: STREAM_CONFIG_SOURCE_OBS,
+      shopee_session_id: r.sessionId,
+      chat_room_id: r.chatroomId,
+    },
+    detail: `Phiên ${r.sessionId} đã chuẩn bị (thông tin phiên: ${r.sessionInfo}), URL/key đã gửi BE`,
+  };
+}
+
+async function runStart(task) {
+  const payload = { ...(task.input_payload || {}), ...(task.output_payload || {}) };
+  const r = await startLive({ expectedSessionId: String(payload.shopee_session_id || "") });
+  return {
+    output: { live_started: true, shopee_session_id: r.sessionId, chat_room_id: r.chatroomId },
+    detail: `Đã lên live phiên ${r.sessionId} (${r.method})`,
+  };
+}
+
+async function handleStep(brandId, { schedule, task }) {
+  const step = STEP_LABEL[task.task_type];
+  console.log("[go-live-auto] nhận bước", { brandId, scheduleId: schedule.id, task: task.task_type, attempt: task.attempt });
+  await setGoLiveReport({ brandId, step, ok: true, detail: "Đang làm…" });
+  let result;
+  try {
+    result = task.task_type === GO_LIVE_TASK_PREPARE ? await runPrepare(brandId) : await runStart(task);
+  } catch (e) {
+    if (e.status === 401) throw e; // phiên đăng nhập hết hạn: vòng sau tự dừng
+    failedAt.set(taskKey(task), Date.now());
+    const code = task.task_type === GO_LIVE_TASK_PREPARE ? GO_LIVE_ERR_PREPARE : GO_LIVE_ERR_START;
+    console.warn("[go-live-auto] lỗi", { task: task.task_type, error: e.message });
+    await setGoLiveReport({ brandId, step, ok: false, detail: e.message });
+    await failTask(schedule.id, task.id, code, String(e.message).slice(0, GO_LIVE_ERROR_MAX_CHARS));
+    return;
+  }
+  // Báo về BE hỏng thì lượt sau làm lại: chuẩn bị chạy lại được, bắt đầu thì nhận "đã bắt đầu".
+  await completeTask(schedule.id, task.id, result.output);
+  console.log("[go-live-auto] xong", { task: task.task_type, ...result.output });
+  await setGoLiveReport({ brandId, step, ok: true, detail: result.detail });
+}
+
+// Lịch đang kết thúc (BE đã đóng phiên, ghi ended_chat_room_id): tắt live Shopee ngay trong vòng
+// 5s này thay vì chờ vòng chatroom 30s, để live tắt trước hoặc cùng lúc app dừng OBS.
+async function endIfEnding(brandId, schedules) {
+  if (!schedules.some((s) => s.status === SCHEDULE_STATUS_ENDING)) return;
+  const ended = await maybeEndLive(brandId, await getManualStatus(brandId));
+  if (ended) {
+    console.log("[go-live-auto] kết thúc live", ended);
+    await setGoLiveReport({ brandId, step: "Kết thúc live", ok: ended.state === "ended", detail: ended.detail });
+  }
+}
+
+// → số ms chờ trước vòng sau.
+async function tick(brandId) {
+  try {
+    const schedules = await listActiveSchedules(brandId);
+    const found = waitingStep(schedules);
+    if (found && !coolingDown(found.task)) await handleStep(brandId, found);
+    await endIfEnding(brandId, schedules);
+    return GO_LIVE_POLL_MS;
+  } catch (e) {
+    console.warn("[go-live-auto] vòng poll lỗi:", e.message);
+    return GO_LIVE_ERROR_BACKOFF_MS;
+  }
+}
+
+export async function ensureGoLiveLoop() {
+  if (running) return;
+  running = true;
+  try {
+    for (let brandId = await pollTarget(); brandId; brandId = await pollTarget()) {
+      await sleep(await tick(brandId));
+    }
+  } finally {
+    running = false;
+  }
+}
+
+export function registerGoLiveAuto() {
+  chrome.alarms.create(GO_LIVE_ALARM, { periodInMinutes: 0.5 });
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === GO_LIVE_ALARM) ensureGoLiveLoop();
+  });
+  ensureGoLiveLoop();
+}

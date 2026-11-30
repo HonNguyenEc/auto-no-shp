@@ -6,7 +6,7 @@ import {
   PLATFORM_SHOPEE,
   TIMEZONE,
 } from "../../shared/config.js";
-import { getAutoEnded, setAutoEnded } from "../../shared/storage.js";
+import { getAutoEnded, getGoLive, setAutoEnded } from "../../shared/storage.js";
 import { endManualSession } from "../api/manual-session-api.js";
 import { listSchedules } from "../api/schedule-api.js";
 import { findTabByChatroom } from "../capture/chatroom.js";
@@ -59,6 +59,15 @@ function sessionIdOf(url) {
   }
 }
 
+// Tab mà extension đã tự lên live cho chatroom này (go-live.js), nếu còn mở: dự phòng khi chưa bắt
+// được ChatroomID của tab đó.
+async function goLiveTab(chatroomId) {
+  const live = await getGoLive();
+  if (!live?.startedAt || live.chatroomId !== chatroomId || !live.tabId) return null;
+  const tab = await chrome.tabs.get(live.tabId).catch(() => null);
+  return tab && sessionIdOf(tab.url) === String(live.sessionId) ? tab : null;
+}
+
 // Ghi nhớ chatroom đã (thử) tắt — tự động hoặc bằng nút "Kết thúc live".
 export async function markChatroomEnded(chatroomId, ended = true, attempts = 1) {
   if (!chatroomId) return;
@@ -81,7 +90,7 @@ async function endChatroomLive(chatroomId) {
   if (entry?.ended || (entry?.attempts || 0) >= AUTO_END_MAX_ATTEMPTS) return null;
   const attempts = (entry?.attempts || 0) + 1;
 
-  const tab = await findTabByChatroom(chatroomId);
+  const tab = (await findTabByChatroom(chatroomId)) || (await goLiveTab(chatroomId));
   if (!tab) {
     // Tab đã đóng (hoặc không mở ở máy này): không còn gì để tắt.
     await markChatroomEnded(chatroomId, true, attempts);
@@ -95,8 +104,10 @@ async function endChatroomLive(chatroomId) {
   } catch (e) {
     res = { ended: false, detail: e.message };
   }
-  await markChatroomEnded(chatroomId, res.ended, attempts);
-  return { ended: res.ended, sessionId, attempts, detail: res.detail };
+  // Phiên chưa từng live (trang thiết lập/xem trước): đánh dấu xong để không thử lại, vì vòng
+  // sau có thể rơi đúng lúc phiên vừa lên live và tắt mất.
+  await markChatroomEnded(chatroomId, res.ended || Boolean(res.notLive), attempts);
+  return { ended: res.ended || Boolean(res.notLive), sessionId, attempts, detail: res.detail };
 }
 
 function failed(reason, r) {
@@ -139,6 +150,15 @@ async function endBySchedule(brandId, status) {
 }
 
 // → null (không có gì để tắt) | { state, detail }
-export async function maybeEndLive(brandId, status) {
-  return (await endByBeRequest(brandId, status)) || (await endBySchedule(brandId, status));
+// Hai vòng gọi vào đây (chatroom-auto 30s, go-live-auto 5s khi lịch đang kết thúc): dùng chung
+// một lượt đang chạy để không bấm tắt cùng một live hai lần.
+let ending = null;
+
+export function maybeEndLive(brandId, status) {
+  ending ??= (async () => (await endByBeRequest(brandId, status)) || (await endBySchedule(brandId, status)))().finally(
+    () => {
+      ending = null;
+    }
+  );
+  return ending;
 }

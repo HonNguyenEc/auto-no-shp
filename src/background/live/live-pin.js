@@ -4,36 +4,38 @@
 // Object sản phẩm lấy từ danh sách đã lưu (live-items.js).
 
 import { LIVE_SHOW_PATH } from "../../shared/config.js";
-import { getLiveItems } from "../../shared/storage.js";
-import { fetchLiveItems } from "./live-items.js";
+import { fetchLiveItems, getCachedLiveItems } from "./live-items.js";
 import { callLivePage, findLiveTab, shopeeError, shopeeOk } from "./page-api.js";
 
-// Danh sách sản phẩm của đúng phiên `sessionId`. `refetch`: lấy lại khi thiếu / khác phiên
-// (pin theo BE); không thì báo người dùng tự bấm Lấy danh sách (pin bằng tay).
-// → { list, fresh } — `fresh`: vừa lấy mới trong lần gọi này.
-async function productsOf(tab, refetch) {
-  const cached = await getLiveItems();
+// Danh sách sản phẩm của brand, đúng phiên `sessionId` và đúng bộ sản phẩm hiện tại của brand.
+// `refetch`: lấy lại khi thiếu / khác phiên / bộ đã đổi (pin theo BE); không thì báo người dùng
+// tự bấm Lấy danh sách (pin bằng tay). → { list, fresh } — `fresh`: vừa lấy mới trong lần gọi này.
+async function productsOf(brandId, tab, refetch) {
+  const cached = await getCachedLiveItems(brandId);
   if (cached?.products?.length && cached.sessionId === tab.sessionId) return { list: cached, fresh: false };
-  if (refetch) return { list: await fetchLiveItems(tab), fresh: true };
-  if (!cached?.products?.length) throw new Error("Chưa có danh sách sản phẩm. Bấm Lấy danh sách trước.");
+  if (refetch) return { list: await fetchLiveItems(brandId, tab), fresh: true };
+  if (!cached?.products?.length) {
+    throw new Error("Chưa có danh sách sản phẩm của brand (hoặc bộ sản phẩm vừa đổi). Bấm Lấy danh sách.");
+  }
   throw new Error(
     `Danh sách sản phẩm là của phiên ${cached.sessionId}, tab live đang ở phiên ${tab.sessionId}. Lấy lại danh sách.`
   );
 }
 
 // `tab`: { tabId, sessionId } của trang live; bỏ trống thì lấy tab live đang xem.
-// `refetch`: tự lấy lại danh sách khi chưa có, khác phiên, hoặc thiếu sản phẩm.
+// `refetch`: tự lấy lại danh sách khi chưa có, khác phiên, bộ sản phẩm đổi, hoặc thiếu sản phẩm.
 // → { sessionId, itemId, name }
-export async function pinLiveItem(itemId, { tab = null, refetch = false } = {}) {
+export async function pinLiveItem(itemId, { brandId, tab = null, refetch = false } = {}) {
   const id = String(itemId || "").trim();
   if (!id) throw new Error("Thiếu item ID");
+  if (!brandId) throw new Error("Chưa chọn brand");
 
   const live = tab || (await findLiveTab());
-  let { list, fresh } = await productsOf(live, refetch);
+  let { list, fresh } = await productsOf(brandId, live, refetch);
   let product = list.products.find((p) => p.itemId === id);
   // Giỏ có thể vừa được thêm sản phẩm sau lần lấy trước.
   if (!product && refetch && !fresh) {
-    list = await fetchLiveItems(live);
+    list = await fetchLiveItems(brandId, live);
     product = list.products.find((p) => p.itemId === id);
   }
   if (!product) throw new Error(`Sản phẩm ${id} không có trong giỏ của phiên ${live.sessionId}.`);

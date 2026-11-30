@@ -13,8 +13,9 @@ import {
   LIVE_END_URL_PATTERN,
   LIVE_END_WAIT_MS,
   LIVE_TAB_PATTERN,
+  SHOPEE_ERR_SESSION_INIT,
 } from "../../shared/config.js";
-import { callLivePage, sessionIdOf, shopeeError, shopeeOk } from "./page-api.js";
+import { callLivePage, sessionIdOf, shopeeError, shopeeOk, watchRequest } from "./page-api.js";
 
 // ------------------------------------------------------------ chạy trong trang
 // Hàm dưới được chèn vào trang (chrome.scripting) nên phải tự chứa mọi thứ.
@@ -71,24 +72,6 @@ async function pageClickEnd(dryRun) {
 
 // ------------------------------------------------------------ service worker
 
-// Chờ request /end của tab (do API hay do bấm nút) hoàn tất. → HTTP status | null
-function watchEndRequest(tabId, timeoutMs) {
-  return new Promise((resolve) => {
-    const filter = { urls: [LIVE_END_URL_PATTERN], tabId };
-    const done = (status) => {
-      clearTimeout(timer);
-      chrome.webRequest.onCompleted.removeListener(onCompleted);
-      chrome.webRequest.onErrorOccurred.removeListener(onError);
-      resolve(status);
-    };
-    const onCompleted = (d) => done(d.statusCode);
-    const onError = () => done(0);
-    const timer = setTimeout(() => done(null), timeoutMs);
-    chrome.webRequest.onCompleted.addListener(onCompleted, filter);
-    chrome.webRequest.onErrorOccurred.addListener(onError, filter);
-  });
-}
-
 async function findButton(tabId) {
   try {
     const results = await chrome.scripting.executeScript({
@@ -120,7 +103,7 @@ export async function findEndLiveTarget() {
   throw new Error("Không thấy tab trang live Shopee (live.shopee.vn/pc/live?session=…). Mở trang live rồi thử lại.");
 }
 
-// → { ended, method: "api" | "button", sessionId, detail }
+// → { ended, notLive?, method: "api" | "button", sessionId, detail }
 export async function endLive({ tabId, sessionId, frameId }) {
   let apiDetail = "";
 
@@ -129,10 +112,15 @@ export async function endLive({ tabId, sessionId, frameId }) {
     console.log("[end-live] api", { tabId, sessionId, status: api.status, body: api.body });
     if (shopeeOk(api)) return { ended: true, method: "api", sessionId, detail: shopeeError(api) };
     apiDetail = shopeeError(api);
+    // Phiên nháp chưa bắt đầu live: không có gì để tắt. Không bấm nút, vì người dùng có thể
+    // đang bấm "Bắt đầu" và trang chuyển sang nút "Kết thúc" của chính phiên vừa lên live.
+    if (api.body?.err_code === SHOPEE_ERR_SESSION_INIT) {
+      return { ended: false, notLive: true, method: "api", sessionId, detail: `phiên chưa bắt đầu live (${apiDetail})` };
+    }
   }
 
   // Cách 2: bấm nút trên trang.
-  const watch = watchEndRequest(tabId, LIVE_END_WAIT_MS);
+  const watch = watchRequest(tabId, LIVE_END_URL_PATTERN, LIVE_END_WAIT_MS);
   let clicked;
   try {
     const [res] = await chrome.scripting.executeScript({

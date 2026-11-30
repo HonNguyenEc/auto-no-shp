@@ -52,7 +52,7 @@ async function handleSignal(brandId, signal) {
   }
 
   try {
-    const res = await pinLiveItem(itemId, { tab: { tabId: tab.id, sessionId }, refetch: true });
+    const res = await pinLiveItem(itemId, { brandId, tab: { tabId: tab.id, sessionId }, refetch: true });
     await setPinReport({ brandId, itemId, name: res.name, ok: true, detail: `Phiên ${sessionId}` });
   } catch (e) {
     await setPinReport({ brandId, itemId, ok: false, detail: e.message });

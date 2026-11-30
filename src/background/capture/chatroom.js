@@ -105,6 +105,11 @@ export async function findTabByChatroom(chatroomId) {
   return null;
 }
 
+// Quên ChatroomID đã bắt của tab (tab sắp sang phiên live khác: cái cũ không còn đúng).
+export async function forgetTabChatroom(tabId) {
+  await chrome.storage.session.remove(storageKey(tabId));
+}
+
 // ChatroomID đã bắt của một tab, hoặc null.
 export async function getTabChatroom(tabId) {
   const key = storageKey(tabId);

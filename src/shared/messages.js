@@ -20,6 +20,15 @@ export const MSG = Object.freeze({
   AUTO_GET: "auto/get",
   AUTO_SET: "auto/set",
   AUTO_RUN: "auto/run",
+  GO_LIVE_GET: "go-live/get",
+  GO_LIVE_PREPARE: "go-live/prepare",
+  GO_LIVE_START: "go-live/start",
+  GO_LIVE_AUTO_GET: "go-live-auto/get",
+  GO_LIVE_AUTO_SET: "go-live-auto/set",
+  REC_GET: "rec/get",
+  REC_SET: "rec/set",
+  REC_LOG: "rec/log",
+  REC_CLEAR: "rec/clear",
 });
 
 export const ERR_AUTH_EXPIRED = "AUTH_EXPIRED";

@@ -61,6 +61,21 @@
     </section>
 
     <section class="card">
+      <h2>Tự lên live</h2>
+      <dl id="go-live-status" class="kv"></dl>
+      <div class="actions">
+        <button id="go-live-prepare-btn">Chuẩn bị</button>
+        <button id="go-live-start-btn" class="primary" disabled>Bắt đầu live</button>
+      </div>
+      <p id="go-live-msg" class="msg"></p>
+      <div class="pin-auto">
+        <label class="toggle"><input id="go-live-auto-toggle" type="checkbox"> Tự lên live theo lịch</label>
+        <small id="go-live-auto-status" class="muted"></small>
+      </div>
+      <p class="hint">Mở trang Kênh người bán banhang.shopee.vn/creator-center/insight/live/list. Chưa có tab live.shopee.vn thì extension tự mở trang thiết lập live ở nền. <b>Chuẩn bị</b>: ghi tiêu đề, mô tả, ảnh bìa, chế độ thử nghiệm và bộ sản phẩm BE lưu cho brand vào phiên nháp, lấy URL/key đẩy luồng và gửi về BE cho app OBS. Cho OBS đẩy luồng rồi bấm <b>Bắt đầu live</b> hai lần. <b>Tự lên live theo lịch</b> (BE bật cho brand): tới giờ lịch, extension tự chuẩn bị, chờ app OBS đẩy luồng rồi tự bấm Bắt đầu; hết giờ tự kết thúc live.</p>
+    </section>
+
+    <section class="card">
       <h2>Live trên Shopee</h2>
       <button id="end-live-btn" class="danger">Kết thúc live</button>
       <p id="end-live-msg" class="msg"></p>
@@ -89,6 +104,20 @@
       <dl id="auto-status" class="kv"></dl>
       <button id="auto-run-btn">Kiểm tra ngay</button>
       <p class="hint">Chạy khi BE bật đọc bình luận qua chatroom cho brand. Mỗi 30s extension lấy ChatroomID từ tab trang live Shopee đang mở và gửi về BE, không cần lịch live. Tới giờ kết thúc của lịch thì tự tắt live; admin bấm kết thúc thì BE báo về và extension tắt live ngay. Chỉ mở trang live của đúng shop đang chọn.</p>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Ghi API Shopee</h2>
+        <label class="toggle"><input id="rec-toggle" type="checkbox"> Ghi</label>
+      </div>
+      <small id="rec-status" class="muted"></small>
+      <div class="actions">
+        <button id="rec-download-btn">Tải log (JSON)</button>
+        <button id="rec-clear-btn">Xoá log</button>
+      </div>
+      <p id="rec-msg" class="msg"></p>
+      <p class="hint">Dò luồng tự lên live: bật Ghi, tự làm một lượt trên Shopee (Bắt đầu Livestream → điền thông tin, thêm sản phẩm → Tiếp theo → Bắt đầu), tắt Ghi rồi tải log. Ghi mọi API các tab *.shopee.vn gọi, kể cả tab mới mở, không chèn gì vào trang. Chrome hiện thanh "đang gỡ lỗi" khi đang ghi. Log có key đẩy luồng: chỉ gửi cho người cần xem.</p>
     </section>
   </section>
 

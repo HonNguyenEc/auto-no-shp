@@ -44,14 +44,15 @@ async function tick() {
   const brandId = prefs.brandId;
 
   const status = await getManualStatus(brandId);
-  if (!status.prefer_chatroom_comments) {
-    await report(brandId, "off", "BE chưa bật đọc bình luận qua chatroom cho brand này");
-    return null;
-  }
-
+  // Tắt live trước mọi điều kiện khác: brand lên live bằng extension (extension_go_live) vẫn
+  // phải tắt được dù BE không bật đọc bình luận qua chatroom.
   const ended = await maybeEndLive(brandId, status);
   if (ended) {
     await report(brandId, ended.state, ended.detail);
+    return null;
+  }
+  if (!status.prefer_chatroom_comments) {
+    await report(brandId, "off", "BE chưa bật đọc bình luận qua chatroom cho brand này");
     return null;
   }
 

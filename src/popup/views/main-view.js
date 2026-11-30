@@ -3,6 +3,8 @@ import { getPrefs, setPrefs } from "../../shared/storage.js";
 import { $, addMinutes, el, formatTime, renderKv, setMsg, todayVn } from "../lib/dom.js";
 import { call } from "../lib/rpc.js";
 import { bindProducts, loadCachedProducts } from "./products-view.js";
+import { bindGoLive, loadGoLive } from "./go-live-view.js";
+import { bindRecorder, loadRecorder } from "./recorder-view.js";
 
 const STATUS_LABELS = {
   scheduled: "Đã lên lịch",
@@ -65,7 +67,7 @@ async function selectBrand(brandId) {
   state.confirmReplace = false;
   await setPrefs({ brandId });
   updatePushButton();
-  await Promise.all([loadSchedules(), loadManualStatus(), loadAuto()]);
+  await Promise.all([loadSchedules(), loadManualStatus(), loadAuto(), loadCachedProducts()]);
 }
 
 // ------------------------------------------------------------- schedules
@@ -309,7 +311,9 @@ function bindOnce(onLogout) {
   $("push-btn").addEventListener("click", pushChatroom);
   $("end-btn").addEventListener("click", endManual);
   $("end-live-btn").addEventListener("click", endLive);
-  bindProducts();
+  bindProducts(() => state.brandId);
+  bindRecorder();
+  bindGoLive(() => state.brandId);
   $("auto-toggle").addEventListener("change", async (e) => {
     await guard(call(MSG.AUTO_SET, { enabled: e.target.checked }));
     await loadAuto();
@@ -332,5 +336,5 @@ export async function showMainView({ user, backendUrl, onLogout, onAuthExpired }
   setMsg($("chat-msg"), "");
 
   bindOnce(onLogout);
-  await Promise.all([loadBrands(), capture(false), loadCachedProducts()]);
+  await Promise.all([loadBrands(), capture(false), loadRecorder(), loadGoLive()]);
 }
