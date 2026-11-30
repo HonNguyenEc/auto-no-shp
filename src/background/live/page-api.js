@@ -7,20 +7,23 @@
 import { LIVE_TAB_PATTERN } from "../../shared/config.js";
 
 // Chạy trong trang (chrome.scripting) nên phải tự chứa mọi thứ.
-async function pageFetch(path, method) {
+async function pageFetch(path, method, jsonBody) {
   const cookie = (name) => {
     const m = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
     return m ? decodeURIComponent(m[1]) : "";
   };
   const deviceId = cookie("LIVE_STREAMING_UUID_KEY") || cookie("SPC_F");
+  const headers = {
+    accept: "application/json, text/plain, */*",
+    "client-info": `platform=9;device_id=${deviceId};language=vi`,
+  };
+  if (jsonBody !== null) headers["content-type"] = "application/json";
   try {
     const res = await fetch(path, {
       method,
       credentials: "include",
-      headers: {
-        accept: "application/json, text/plain, */*",
-        "client-info": `platform=9;device_id=${deviceId};language=vi`,
-      },
+      headers,
+      body: jsonBody === null ? undefined : jsonBody,
     });
     const text = await res.text();
     let body = null;
@@ -35,13 +38,13 @@ async function pageFetch(path, method) {
   }
 }
 
-// → { status, body }
-export async function callLivePage(tabId, path, method = "GET") {
+// `body`: object gửi dạng JSON (hoặc bỏ trống). → { status, body }
+export async function callLivePage(tabId, path, method = "GET", body = undefined) {
   const [res] = await chrome.scripting.executeScript({
     target: { tabId },
     world: "MAIN",
     func: pageFetch,
-    args: [path, method],
+    args: [path, method, body === undefined ? null : JSON.stringify(body)],
   });
   return res?.result || { status: 0, body: "Không chạy được trong trang" };
 }

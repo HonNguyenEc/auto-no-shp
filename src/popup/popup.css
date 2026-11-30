@@ -91,8 +91,12 @@ button.link { border: 0; background: none; color: var(--muted); text-decoration:
 .items-list li:first-child { border-top: 0; }
 .items-list img, .items-list .noimg { width: 32px; height: 32px; border-radius: 4px; object-fit: cover; background: var(--border); flex: none; }
 .items-list .pos { min-width: 20px; color: var(--muted); font-size: 11px; text-align: right; }
-.items-list .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.items-list .info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.items-list .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .items-list .id { color: var(--muted); font: 11px ui-monospace, monospace; }
+.items-list .pin { padding: 2px 8px; font-size: 12px; flex: none; }
+.items-list li.pinned { background: #fde2dc; }
+.items-list li.pinned .pin { color: var(--primary); border-color: var(--primary); }
 
 label.toggle { flex-direction: row; align-items: center; gap: 4px; color: var(--fg); }
 #auto-run-btn { width: 100%; }

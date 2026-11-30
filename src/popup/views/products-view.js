@@ -4,6 +4,24 @@ import { $, el, setMsg } from "../lib/dom.js";
 import { call } from "../lib/rpc.js";
 
 let cached = null; // { sessionId, fetchedAt, total, products }
+let pinnedId = ""; // sản phẩm ghim thành công gần nhất (trong lần mở popup này)
+
+const vnd = new Intl.NumberFormat("vi-VN");
+
+async function pin(product, btn) {
+  const msg = $("items-msg");
+  btn.disabled = true;
+  setMsg(msg, `Đang ghim ${product.name}…`);
+  try {
+    await call(MSG.LIVE_ITEM_PIN, { itemId: product.itemId });
+    pinnedId = product.itemId;
+    setMsg(msg, `Đã ghim: ${product.name}`, "ok");
+    render();
+  } catch (e) {
+    setMsg(msg, e.message, "error");
+    btn.disabled = false;
+  }
+}
 
 function render() {
   const list = $("items-list");
@@ -18,14 +36,22 @@ function render() {
     : "Chưa lấy danh sách.";
 
   list.replaceChildren(
-    ...shown.map((p) =>
-      el("li", { title: p.itemId }, [
+    ...shown.map((p) => {
+      const btn = el("button", { className: "pin", textContent: p.itemId === pinnedId ? "Đã ghim" : "Ghim" });
+      btn.addEventListener("click", () => pin(p, btn));
+      const sub = [p.itemId, p.price !== null ? `${vnd.format(p.price)}đ` : "", p.stock !== null ? `kho ${p.stock}` : ""]
+        .filter(Boolean)
+        .join(" · ");
+      return el("li", { className: p.itemId === pinnedId ? "pinned" : "" }, [
         el("span", { className: "pos", textContent: String(p.position ?? "") }),
         p.image ? el("img", { src: imageUrl(p.image), alt: "", loading: "lazy" }) : el("span", { className: "noimg" }),
-        el("span", { className: "name", textContent: p.name || "(không tên)" }),
-        el("span", { className: "id", textContent: p.itemId }),
-      ])
-    )
+        el("span", { className: "info" }, [
+          el("span", { className: "name", textContent: p.name || "(không tên)", title: p.name }),
+          el("span", { className: "id", textContent: sub }),
+        ]),
+        btn,
+      ]);
+    })
   );
 }
 

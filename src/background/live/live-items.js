@@ -19,25 +19,33 @@ function parsePage(body) {
   return { items: Array.isArray(items) ? items : [], total: Number.isFinite(total) ? total : null, hasMore };
 }
 
-// Trường chung cho pin; `raw` giữ nguyên object Shopee để dùng tiếp khi biết rõ shape.
+// Một phần tử của host/items (cũng là body pin, xem live-pin.js):
+//   { id: <số thứ tự trong giỏ>, item_id, shop_id, name, image, price_min: "728000" (VND),
+//     price: {...}, item_basic: { name, images: [...] }, models: [{ normal_stock, ... }], ... }
+// `raw` giữ nguyên object để gửi lại khi pin.
 function normalize(raw, index) {
-  const item = raw?.item ?? raw?.item_basic ?? raw;
-  const image = first(item?.image, item?.cover, item?.image_url, Array.isArray(item?.images) ? item.images[0] : undefined);
+  const basic = raw?.item_basic || {};
+  const models = Array.isArray(raw?.models) ? raw.models : [];
+  const price = first(raw?.price_min, typeof raw?.price === "object" ? raw.price?.price_min : raw?.price);
+  const stock = models.length
+    ? models.reduce((sum, m) => sum + (Number(first(m.display_stock, m.normal_stock)) || 0), 0)
+    : null;
   return {
-    itemId: String(first(item?.item_id, item?.itemid, item?.id, "")),
-    shopId: String(first(item?.shop_id, item?.shopid, "")),
-    name: first(item?.name, item?.title, item?.item_name, "") || "",
-    image: image ? String(image) : "",
-    price: first(item?.price, item?.price_min, item?.display_price) ?? null,
-    stock: first(item?.stock, item?.normal_stock, item?.total_stock) ?? null,
-    position: first(raw?.position, raw?.index, raw?.sequence, index + 1),
+    itemId: String(first(raw?.item_id, raw?.itemid) ?? ""),
+    shopId: String(first(raw?.shop_id, raw?.shopid) ?? ""),
+    name: String(first(raw?.name, basic.name) ?? ""),
+    image: String(first(raw?.image, Array.isArray(basic.images) ? basic.images[0] : undefined) ?? ""),
+    price: price !== undefined && price !== null ? Number(price) : null,
+    stock,
+    position: first(raw?.id, index + 1),
     raw,
   };
 }
 
+// `tab`: { tabId, sessionId } của trang live; bỏ trống thì lấy tab live đang xem.
 // → { sessionId, fetchedAt, total, products }
-export async function fetchLiveItems() {
-  const { tabId, sessionId } = await findLiveTab();
+export async function fetchLiveItems(tab = null) {
+  const { tabId, sessionId } = tab || (await findLiveTab());
   const raws = [];
 
   for (let page = 0; page < LIVE_ITEMS_MAX_PAGES; page += 1) {

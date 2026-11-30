@@ -34,6 +34,10 @@ export const LIVE_ITEMS_MAX_PAGES = 10;
 export const LIVE_ITEMS_PATH = (sessionId, offset, limit) =>
   `/webapi/v1/session/${encodeURIComponent(sessionId)}/host/items?visible=true&offset=${offset}&limit=${limit}`;
 
+// Pin (hiện) sản phẩm trên live:
+//   POST https://live.shopee.vn/webapi/v1/session/<id>/show   body { item: "<JSON string của sản phẩm>" }
+export const LIVE_SHOW_PATH = (sessionId) => `/webapi/v1/session/${encodeURIComponent(sessionId)}/show`;
+
 // Tự lấy ChatroomID (BE bật đọc bình luận qua chatroom cho brand).
 export const AUTO_ALARM = "auto-chatroom";
 export const AUTO_PERIOD_MINUTES = 0.5; // Chrome cho phép tối thiểu 30s

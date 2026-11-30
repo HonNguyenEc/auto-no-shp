@@ -12,6 +12,7 @@ import {
 import { listSchedules } from "./api/schedule-api.js";
 import { endLive, findEndLiveTarget } from "./live/end-live.js";
 import { fetchLiveItems, getCachedLiveItems } from "./live/live-items.js";
+import { pinLiveItem } from "./live/live-pin.js";
 import { runAutoOnce } from "./auto/chatroom-auto.js";
 import { markChatroomEnded } from "./auto/live-end-auto.js";
 import { getTabChatroom } from "./capture/chatroom.js";
@@ -49,6 +50,8 @@ export const handlers = {
   [MSG.LIVE_ITEMS_GET]: () => getCachedLiveItems(),
 
   [MSG.LIVE_ITEMS_FETCH]: () => fetchLiveItems(),
+
+  [MSG.LIVE_ITEM_PIN]: ({ itemId }) => pinLiveItem(itemId),
 
   [MSG.LIST_BRANDS]: () => listBrandOptions(),
 
