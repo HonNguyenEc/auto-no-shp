@@ -2,6 +2,7 @@ import { ERR_AUTH_EXPIRED, MSG } from "../../shared/messages.js";
 import { getPrefs, setPrefs } from "../../shared/storage.js";
 import { $, addMinutes, el, formatTime, renderKv, setMsg, todayVn } from "../lib/dom.js";
 import { call } from "../lib/rpc.js";
+import { bindProducts, loadCachedProducts } from "./products-view.js";
 
 const STATUS_LABELS = {
   scheduled: "Đã lên lịch",
@@ -308,6 +309,7 @@ function bindOnce(onLogout) {
   $("push-btn").addEventListener("click", pushChatroom);
   $("end-btn").addEventListener("click", endManual);
   $("end-live-btn").addEventListener("click", endLive);
+  bindProducts();
   $("auto-toggle").addEventListener("change", async (e) => {
     await guard(call(MSG.AUTO_SET, { enabled: e.target.checked }));
     await loadAuto();
@@ -330,5 +332,5 @@ export async function showMainView({ user, backendUrl, onLogout, onAuthExpired }
   setMsg($("chat-msg"), "");
 
   bindOnce(onLogout);
-  await Promise.all([loadBrands(), capture(false)]);
+  await Promise.all([loadBrands(), capture(false), loadCachedProducts()]);
 }

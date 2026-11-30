@@ -84,5 +84,15 @@ button.link { border: 0; background: none; color: var(--muted); text-decoration:
 .msg.error { color: var(--danger); }
 .msg.ok { color: var(--ok); }
 
+.items { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.items input[type=search] { width: 100%; margin: 6px 0; }
+.items-list { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; }
+.items-list li { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-top: 1px solid var(--border); }
+.items-list li:first-child { border-top: 0; }
+.items-list img, .items-list .noimg { width: 32px; height: 32px; border-radius: 4px; object-fit: cover; background: var(--border); flex: none; }
+.items-list .pos { min-width: 20px; color: var(--muted); font-size: 11px; text-align: right; }
+.items-list .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.items-list .id { color: var(--muted); font: 11px ui-monospace, monospace; }
+
 label.toggle { flex-direction: row; align-items: center; gap: 4px; color: var(--fg); }
 #auto-run-btn { width: 100%; }

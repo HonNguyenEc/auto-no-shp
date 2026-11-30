@@ -64,6 +64,16 @@
       <h2>Live trên Shopee</h2>
       <button id="end-live-btn" class="danger">Kết thúc live</button>
       <p id="end-live-msg" class="msg"></p>
+      <div class="items">
+        <div class="card-head">
+          <h2>Sản phẩm phiên live</h2>
+          <button id="items-fetch-btn">Lấy danh sách</button>
+        </div>
+        <small id="items-meta" class="muted"></small>
+        <input id="items-search" type="search" placeholder="Tìm theo tên hoặc item ID">
+        <ul id="items-list" class="items-list"></ul>
+        <p id="items-msg" class="msg"></p>
+      </div>
       <p class="hint">Cần mở tab trang live Shopee (live.shopee.vn/pc/live?session=…). Extension gọi API kết thúc của trang ngay trong tab đó; Shopee từ chối thì tự bấm nút "Kết thúc". Bấm lần đầu để tìm phiên, bấm lần hai mới kết thúc.</p>
     </section>
 
