@@ -52,6 +52,7 @@ import { getGoLive, setGoLive } from "../../shared/storage.js";
 import { forgetTabChatroom, getChatroomId } from "../capture/chatroom.js";
 import { getPageDeviceId } from "../capture/client-info.js";
 import { getLiveConfig, saveStreamConfig } from "../api/go-live-api.js";
+import { pinFirstOnce } from "./first-pin.js";
 import { syncLiveItemsSet } from "./live-items.js";
 import { armLiveRecovery, recoverLiveLocation } from "./live-location.js";
 import { callLivePage, shopeeError, shopeeOk, watchRequest } from "./page-api.js";
@@ -540,6 +541,9 @@ async function startByButton(tabId, prepared, buttonWaitMs) {
   // Shopee đã nhận lệnh: từ đây phiên có thể đã lên sóng dù xác nhận bên dưới chưa kịp thấy. Ghi lại
   // để lượt sau (BE thử lại) hỏi Shopee trước, không coi là phiên đã chết rồi chuẩn bị phiên mới.
   await setGoLive({ ...prepared, tabId, liveAcceptedAt: new Date().toISOString() });
+  // Ngay sau khi lên live Shopee có lúc đẩy tab sang trang lỗi chống crawl (Page Unavailable): bật
+  // phục hồi từ đây để tab tự quay về trang live, thay vì đợi tới finishStart (sau bước xác nhận).
+  await armLiveRecovery(tabId, LIVE_PAGE_URL(sessionId));
   // HTTP 200 chưa chắc Shopee cho lên live (lỗi nằm trong body, vd. chưa nhận luồng OBS): hỏi lại Shopee.
   if (!(await confirmOnAir(tabId, sessionId))) {
     const message = `Đã ${how}, /live trả 200 nhưng phiên ${sessionId} vẫn là phiên nháp.${shopeeSays || " Shopee chưa nhận luồng OBS hoặc báo lỗi trên trang."}`;
@@ -572,6 +576,7 @@ async function liveState(tabId, sessionId) {
 // Hỏi lại mỗi giây tới LIVE_ON_AIR_CONFIRM_MS. → true | false
 async function confirmOnAir(tabId, sessionId) {
   for (let t = 0; t < LIVE_ON_AIR_CONFIRM_MS; t += LIVE_ON_AIR_POLL_MS) {
+    await recoverLiveLocation(tabId); // tab bị đẩy sang Page Unavailable: kéo về trang live rồi hỏi tiếp
     const state = await liveState(tabId, sessionId);
     if (state === "live" || state === "other") return true;
     await sleep(LIVE_ON_AIR_POLL_MS);
@@ -645,7 +650,9 @@ export async function startLive({ expectedSessionId = "", buttonWaitMs = LIVE_ST
   return finishStart(tabId, started, method);
 }
 
-// Phiên đã lên live: đưa tab về trang live và lấy ChatroomID thật. → { sessionId, chatroomId, method }
+// Phiên đã lên live: đưa tab về trang live, lấy ChatroomID thật và pin sản phẩm đầu trong giỏ.
+// Pin hỏng không làm hỏng việc lên live (live đã lên sóng), chỉ trả lại trong `pin`.
+// → { sessionId, chatroomId, method, pin: { itemId, name } | { error } }
 async function finishStart(tabId, started, method) {
   await armLiveRecovery(tabId, LIVE_PAGE_URL(started.sessionId));
   // Pin, kết thúc live, lấy chatroom đều dựa vào URL trang đang live. Bấm nút thì trang tự chuyển.
@@ -660,5 +667,6 @@ async function finishStart(tabId, started, method) {
   const chatroomId = captured || started.chatroomId;
   if (!captured) console.warn("[go-live] chưa bắt được ChatroomID trên trang live, dùng id của phiên nháp", { chatroomId });
   await setGoLive({ ...(await getGoLive()), chatroomId });
-  return { sessionId: started.sessionId, chatroomId, method };
+  const pin = await pinFirstOnce(tabId, started.sessionId, started.brandId);
+  return { sessionId: started.sessionId, chatroomId, method, pin };
 }

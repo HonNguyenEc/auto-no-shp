@@ -20,6 +20,8 @@ import { getGoLive, getPrefs, getSession, setGoLive, setGoLiveReport } from "../
 import { endManualSession, getManualStatus } from "../api/manual-session-api.js";
 import { endScheduleNow, listActiveSchedules } from "../api/pipeline-api.js";
 import { markChatroomEnded } from "../auto/live-end-auto.js";
+import { markLiveStarted } from "../live/first-pin.js";
+import { releaseLeaveGuard } from "../live/leave-guard.js";
 import { getTabChatroom } from "./chatroom.js";
 
 const HTTP_OK = 200;
@@ -31,7 +33,9 @@ function parseRequest(url) {
   return m ? { sessionId: decodeURIComponent(m[1]), action: m[2] } : null;
 }
 
-async function onLiveStarted(sessionId) {
+async function onLiveStarted(tabId, sessionId) {
+  // Lên live bằng bất cứ cách nào (kể cả bấm tay trên trang): pin sản phẩm đầu khi trang live tải xong.
+  await markLiveStarted(tabId, sessionId).catch((e) => console.warn("[live-watch] pin sản phẩm đầu", e.message));
   const prepared = await getGoLive();
   if (!prepared?.sessionId) return;
   if (prepared.sessionId === sessionId) {
@@ -61,11 +65,12 @@ async function tellBackend(brandId, chatroomId) {
 }
 
 async function onLiveEnded(tabId, sessionId) {
+  await releaseLeaveGuard(tabId).catch(console.warn); // live đã tắt: cho phép rời/đóng tab
   const prepared = await getGoLive();
   const chatroomId =
     (await getTabChatroom(tabId)) || (prepared?.sessionId === sessionId ? prepared.chatroomId : "") || "";
   if (prepared?.sessionId === sessionId) await setGoLive(null); // key của phiên này đã chết
-  if (chatroomId) await markChatroomEnded(chatroomId); // auto-end không tắt lại live này
+  if (chatroomId) await markChatroomEnded(chatroomId, true, 1, sessionId); // auto-end không tắt lại live này
 
   const [session, prefs] = await Promise.all([getSession(), getPrefs()]);
   if (!session?.accessToken || !prefs.brandId) return;
@@ -85,7 +90,7 @@ export function registerLiveWatch() {
       if (d.method !== "POST" || d.statusCode !== HTTP_OK) return;
       const req = parseRequest(d.url);
       if (!req) return;
-      const job = req.action === "end" ? onLiveEnded(d.tabId, req.sessionId) : onLiveStarted(req.sessionId);
+      const job = req.action === "end" ? onLiveEnded(d.tabId, req.sessionId) : onLiveStarted(d.tabId, req.sessionId);
       job.catch((e) => console.warn("[live-watch]", e.message));
     },
     { urls: [LIVE_START_URL_PATTERN, LIVE_END_URL_PATTERN] }

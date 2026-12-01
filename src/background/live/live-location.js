@@ -8,6 +8,7 @@ export function liveUrl(value) {
   } catch { return ""; }
 }
 
+const TRAFFIC_ERROR_PATH = "/verify/traffic/error";
 const keyOf = (tabId) => `lastLiveUrl:${tabId}`;
 const recoveryKey = (tabId) => `liveRecovery:${tabId}`;
 const recovering = new Set();
@@ -42,7 +43,10 @@ export async function recoverLiveLocation(tabId) {
     if (tab.status !== "complete") return;
     const current = new URL(tab.url);
     if (current.protocol !== "https:" || !(current.hostname === "shopee.vn" || current.hostname.endsWith(".shopee.vn"))) return;
-    if (/login|verify|captcha|challenge|authenticate/i.test(current.pathname)) return;
+    // Trang lỗi chống crawl của Shopee (/verify/traffic/error, "Page Unavailable") không phải bước
+    // xác minh: kéo về trang live được. Đăng nhập/captcha/xác minh khác thì không đụng tới.
+    const trafficError = current.pathname === TRAFFIC_ERROR_PATH;
+    if (!trafficError && /login|verify|captcha|challenge|authenticate/i.test(current.pathname)) return;
     const live = liveUrl(tab.url);
     if (live && live !== saved.url) {
       await chrome.storage.session.remove(key);

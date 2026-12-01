@@ -4,7 +4,7 @@
 // x-livestreaming-auth…) do JS của trang sinh cho từng request. Gọi từ service worker hay BE
 // bị 403 `90309999`; gọi trong trang (world MAIN) thì dùng cookie và SDK của chính trang.
 
-import { LIVE_TAB_PATTERN } from "../../shared/config.js";
+import { LIVE_ORIGIN, LIVE_TAB_PATTERN } from "../../shared/config.js";
 import { beginOwnRequest, endOwnRequest, getPageClientInfo } from "../capture/client-info.js";
 
 // Chạy trong trang (chrome.scripting) nên phải tự chứa mọi thứ. `clientInfo`: header client-info thật
@@ -49,6 +49,12 @@ async function pageFetch(path, method, jsonBody, clientInfo) {
 
 // `body`: object gửi dạng JSON (hoặc bỏ trống). → { status, body }
 export async function callLivePage(tabId, path, method = "GET", body = undefined) {
+  // Đường dẫn tương đối: chạy trên trang khác (vd. trang lỗi shopee.vn/verify/traffic/error) là gọi
+  // nhầm host. Trả lỗi như mất mạng để nơi gọi coi là "chưa hỏi được".
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab?.url?.startsWith(`${LIVE_ORIGIN}/`)) {
+    return { status: 0, body: `Tab không ở ${LIVE_ORIGIN} (${tab?.url || "đã đóng"})` };
+  }
   const clientInfo = await getPageClientInfo();
   if (!clientInfo) console.warn("[page-api] chưa bắt được client-info của trang, dùng device_id đoán", { path });
   beginOwnRequest();

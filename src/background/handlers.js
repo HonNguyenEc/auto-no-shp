@@ -48,7 +48,7 @@ export const handlers = {
 
   [MSG.LIVE_END]: async ({ tabId, sessionId, frameId }) => {
     const res = await endLive({ tabId, sessionId, frameId });
-    if (res.ended) await markChatroomEnded(await getTabChatroom(tabId));
+    if (res.ended) await markChatroomEnded(await getTabChatroom(tabId), true, 1, sessionId);
     return res;
   },
 

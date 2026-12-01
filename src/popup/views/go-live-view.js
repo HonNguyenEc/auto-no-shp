@@ -73,7 +73,10 @@ async function start() {
   setMsg(msg, "Đang bắt đầu live…");
   try {
     const r = await call(MSG.GO_LIVE_START);
-    setMsg(msg, `Đã lên live phiên ${r.sessionId} (${r.method})${r.chatroomId ? `, chatroom ${r.chatroomId}` : ""}.`, "ok");
+    const pin = r.pin?.itemId
+      ? ` Đã pin sản phẩm đầu: ${r.pin.name || r.pin.itemId}.`
+      : ` Chưa pin được sản phẩm đầu: ${r.pin?.error || "không rõ"}.`;
+    setMsg(msg, `Đã lên live phiên ${r.sessionId} (${r.method})${r.chatroomId ? `, chatroom ${r.chatroomId}` : ""}.${pin}`, "ok");
   } catch (e) {
     setMsg(msg, e.message, "error");
   } finally {

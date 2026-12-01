@@ -82,3 +82,18 @@ test("điều hướng trong lúc kiểm tra và sự kiện đồng thời khô
   await Promise.all([recoverLiveLocation(7), recoverLiveLocation(7)]);
   assert.equal(updates.length, 1);
 });
+test("kéo về trang live khi Shopee đẩy sang trang lỗi chống crawl ngay sau khi lên live", async () => {
+  reset();
+  await armLiveRecovery(7, target);
+  tab.url = "https://shopee.vn/verify/traffic/error?home_url=https%3A%2F%2Flive.shopee.vn%2Fpc%2Fsetup&is_logged_in=true";
+  await recoverLiveLocation(7);
+  assert.deepEqual(updates, [{ id: 7, url: target }]);
+});
+
+test("trang xác minh khác của shopee.vn vẫn không bị kéo đi", async () => {
+  reset();
+  await armLiveRecovery(7, target);
+  tab.url = "https://shopee.vn/verify/captcha";
+  await recoverLiveLocation(7);
+  assert.equal(updates.length, 0);
+});

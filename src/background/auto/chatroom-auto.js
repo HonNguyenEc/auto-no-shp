@@ -2,6 +2,7 @@ import { AUTO_ALARM, AUTO_CAPTURE_MAX_AGE_MS, AUTO_PERIOD_MINUTES } from "../../
 import { getPrefs, getSession, setAutoReport } from "../../shared/storage.js";
 import { attachChatroom, getManualStatus } from "../api/manual-session-api.js";
 import { getLatestChatroom } from "../capture/chatroom.js";
+import { sessionIdOf } from "../live/page-api.js";
 import { isEndedChatroom, maybeEndLive } from "./live-end-auto.js";
 
 // Tự gửi ChatroomID về BE cho brand đang chọn, không cần lịch live.
@@ -57,7 +58,9 @@ async function tick() {
   }
 
   const latest = await getLatestChatroom(AUTO_CAPTURE_MAX_AGE_MS);
-  if (latest && (await isEndedChatroom(latest.chatroomId, status))) {
+  // Phiên của tab đang phát chatroom này: cùng chatroom có thể là live mới (Shopee dùng lại chatroom).
+  const latestSession = latest ? await chrome.tabs.get(latest.tabId).then((t) => sessionIdOf(t.url || ""), () => "") : "";
+  if (latest && (await isEndedChatroom(latest.chatroomId, status, latestSession))) {
     await report(brandId, "idle", `Live ${latest.chatroomId} đã kết thúc`);
     return null;
   }

@@ -20,14 +20,16 @@ import {
   GO_LIVE_TASK_COOLDOWN_MS,
   GO_LIVE_TASK_PREPARE,
   GO_LIVE_TASK_START,
+  LIVE_SHARE_URL,
   STREAM_CONFIG_SOURCE_OBS,
   SCHEDULE_STATUS_ENDING,
   TASK_STATUS_DONE,
   TASK_STATUS_WAITING_FE,
 } from "../../shared/config.js";
-import { getGoLive, getPrefs, getSession, setGoLiveReport } from "../../shared/storage.js";
+import { getGoLive, getPrefs, getSession, setGoLive, setGoLiveReport } from "../../shared/storage.js";
 import { getManualStatus } from "../api/manual-session-api.js";
 import { completeTask, failTask, listActiveSchedules } from "../api/pipeline-api.js";
+import { claimScheduleNotice } from "../live/first-pin.js";
 import { prepareLive, startLive } from "../live/go-live.js";
 import { isEndedChatroom, maybeEndLive } from "./live-end-auto.js";
 
@@ -79,12 +81,26 @@ async function runPrepare(brandId) {
   };
 }
 
+// Báo xong bước này là tín hiệu "lên live thành công" để BE gửi noti: share_url là link người xem
+// mở được, gửi kèm vì lịch của extension không giữ Shopee session id (BE không tự dựng được link).
 async function runStart(task) {
   const payload = { ...(task.input_payload || {}), ...(task.output_payload || {}) };
-  const r = await startLive({ expectedSessionId: String(payload.shopee_session_id || "") });
+  const expectedSessionId = String(payload.shopee_session_id || "");
+  // Noti của phiên lịch đi qua complete-frontend: giữ phiên trước khi bấm để first-pin.js không báo trùng.
+  await claimScheduleNotice(expectedSessionId || (await getGoLive())?.sessionId);
+  const r = await startLive({ expectedSessionId });
+  const pin = r.pin || {}; // go-live.js đã pin sản phẩm đầu khi lên live
+  const pinned = pin.itemId ? `, đã pin ${pin.name || pin.itemId}` : `, chưa pin được: ${pin.error}`;
   return {
-    output: { live_started: true, shopee_session_id: r.sessionId, chat_room_id: r.chatroomId },
-    detail: `Đã lên live phiên ${r.sessionId} (${r.method})`,
+    output: {
+      live_started: true,
+      shopee_session_id: r.sessionId,
+      chat_room_id: r.chatroomId,
+      share_url: LIVE_SHARE_URL(r.sessionId),
+      pinned_item_id: pin.itemId || "",
+      ...(pin.error ? { pin_error: String(pin.error).slice(0, GO_LIVE_ERROR_MAX_CHARS) } : {}),
+    },
+    detail: `Đã lên live phiên ${r.sessionId} (${r.method})${pinned}`,
   };
 }
 
@@ -105,6 +121,9 @@ async function handleStep(brandId, { schedule, task }) {
     await failTask(schedule.id, task.id, code, String(e.message).slice(0, GO_LIVE_ERROR_MAX_CHARS));
     return;
   }
+  // Nhớ lịch của live vừa bật: lịch chuyển sang ending / kết thúc là tín hiệu tắt live
+  // (live-end-auto.js), kể cả khi BE không gửi ended_chat_room_id.
+  if (task.task_type === GO_LIVE_TASK_START) await setGoLive({ ...(await getGoLive()), scheduleId: schedule.id });
   // Báo về BE hỏng thì lượt sau làm lại: chuẩn bị chạy lại được, bắt đầu thì nhận "đã bắt đầu".
   await completeTask(schedule.id, task.id, result.output);
   console.log("[go-live-auto] xong", { task: task.task_type, ...result.output });
@@ -127,7 +146,7 @@ export async function assertNoScheduledPrepare(brandId) {
 async function hasLiveToEnd(brandId) {
   const live = await getGoLive();
   if (!live?.startedAt || live.brandId !== brandId || !live.chatroomId) return false;
-  return !(await isEndedChatroom(live.chatroomId));
+  return !(await isEndedChatroom(live.chatroomId, null, live.sessionId));
 }
 
 // Tắt live Shopee khi BE ghi ended_chat_room_id (lịch kết thúc, End now, dừng thu bình luận).

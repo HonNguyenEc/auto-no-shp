@@ -95,6 +95,8 @@ export const LIVE_PREVIEW_PAGE_URL = (id) => `${LIVE_ORIGIN}/pc/preview?session=
 export const LIVE_START_URL_PATTERN = "*://live.shopee.vn/webapi/v1/session/*/live";
 export const LIVE_START_WAIT_MS = 15000;
 export const LIVE_PAGE_URL = (id) => `${LIVE_ORIGIN}/pc/live?session=${encodeURIComponent(id)}`;
+// Link "Chia sẻ" của phiên live, người xem mở được (cùng mẫu BE dùng cho noti của shop Open API).
+export const LIVE_SHARE_URL = (id) => `${LIVE_ORIGIN}/share?from=live&session=${encodeURIComponent(id)}`;
 export const LIVE_PRODUCT_SET_PAGE_SIZE = 20;
 // Chưa có tab live.shopee.vn: mở trang thiết lập (như nút "Bắt đầu Livestream" ở Kênh người bán).
 export const SELLER_LIVE_LIST_URL = "https://banhang.shopee.vn/creator-center/insight/live/list";
@@ -121,6 +123,8 @@ export const LIVE_ON_AIR_POLL_MS = 1000;
 //   start_live_session  OBS đã đẩy luồng (app làm các bước OBS) → bấm "Bắt đầu"
 // Xong thì POST …/tasks/<id>/complete-frontend, lỗi thì …/fail-frontend (BE tự thử lại).
 export const GO_LIVE_ALARM = "go-live";
+// Canh lệnh tắt live của BE (ended_chat_room_id) mỗi GO_LIVE_END_CHECK_MS khi có tab live mở.
+export const LIVE_END_WATCH_ALARM = "live-end-watch";
 export const GO_LIVE_POLL_MS = 5000;
 export const GO_LIVE_ERROR_BACKOFF_MS = 15000;
 // Đang có live do extension bật: hỏi lệnh tắt của BE (ended_chat_room_id) mỗi bấy lâu.

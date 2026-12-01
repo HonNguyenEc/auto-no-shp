@@ -32,3 +32,11 @@ export function attachChatroom(brandId, chatRoomId) {
     body: { chat_room_id: chatRoomId },
   });
 }
+
+// Live bấm tay (popup hoặc trang Shopee) đã lên sóng và đã pin sản phẩm đầu: BE gửi noti "lên live
+// thành công" kèm link share. Live theo lịch báo qua complete-frontend, không gọi API này.
+// body: { shopee_session_id, chat_room_id, share_url, pinned_item_id, pinned_item_name, pin_error }
+// → { brand_id, shopee_session_id, share_url }
+export function reportLiveStarted(brandId, body) {
+  return apiRequest(`${base(brandId)}/extension_live_started`, { method: "POST", body });
+}

@@ -15,6 +15,7 @@ import {
   LIVE_TAB_PATTERN,
   SHOPEE_ERR_SESSION_INIT,
 } from "../../shared/config.js";
+import { releaseLeaveGuard } from "./leave-guard.js";
 import { callLivePage, sessionIdOf, shopeeError, shopeeOk, watchRequest } from "./page-api.js";
 
 // ------------------------------------------------------------ chạy trong trang
@@ -106,6 +107,9 @@ export async function findEndLiveTarget() {
 // → { ended, notLive?, method: "api" | "button", sessionId, detail }
 export async function endLive({ tabId, sessionId, frameId }) {
   let apiDetail = "";
+  // Sắp tắt live: thôi tự chọn "Cancel" trên hộp "Leave site?", để trang tự chuyển sang trang kết
+  // thúc (và người dùng đóng tab) được, không bị kẹt lại ở trang live.
+  await releaseLeaveGuard(tabId).catch((e) => console.warn("[end-live] gỡ leave-guard", e.message));
 
   if (sessionId) {
     const api = await callLivePage(tabId, LIVE_END_PATH(sessionId), "POST");

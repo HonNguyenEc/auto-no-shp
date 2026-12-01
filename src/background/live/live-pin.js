@@ -51,3 +51,14 @@ export async function pinLiveItem(itemId, { brandId, tab = null, refetch = false
   if (!shopeeOk(res)) throw new Error(`Shopee từ chối pin (${shopeeError(res)})`);
   return { sessionId: live.sessionId, itemId: id, name: product.name };
 }
+
+// Pin sản phẩm đầu tiên trong giỏ (vị trí nhỏ nhất) của phiên vừa lên live. Lấy lại danh sách
+// vì phiên mới thì danh sách đã lưu (nếu có) là của phiên trước. → { sessionId, itemId, name }
+export async function pinFirstLiveItem({ brandId, tab }) {
+  const { products } = await fetchLiveItems(brandId, tab);
+  const first = [...products]
+    .filter((p) => p.itemId)
+    .sort((a, b) => (Number(a.position) || Infinity) - (Number(b.position) || Infinity))[0];
+  if (!first) throw new Error(`Giỏ hàng của phiên ${tab.sessionId} trống, không có sản phẩm để pin.`);
+  return pinLiveItem(first.itemId, { brandId, tab });
+}

@@ -14,9 +14,10 @@ import {
   SHOPEE_PAGE_RX,
 } from "../../shared/config.js";
 import { getApiLog, getRecorder, setApiLog, setRecorder } from "../../shared/storage.js";
+import { acquireDebugger, releaseDebugger, sendDebugger } from "./debugger-session.js";
 import { captureInitiator, redactLog } from "./recorder-diagnostics.js";
 
-const PROTOCOL = "1.3";
+const OWNER = "api-recorder";
 const attached = new Set(); // tabId
 const pending = new Map(); // `${tabId}:${requestId}` → entry đang chờ response
 let log = null; // mảng entry, nạp từ storage lần đầu
@@ -57,9 +58,7 @@ function cleanHeaders(headers = {}) {
 
 const wanted = (url) => RECORD_URL_RX.test(url) && !RECORD_EXCLUDE_RX.test(url);
 
-async function send(tabId, method, params = {}) {
-  return chrome.debugger.sendCommand({ tabId }, method, params);
-}
+const send = sendDebugger;
 
 async function onEvent({ tabId }, method, params) {
   if (!attached.has(tabId)) return;
@@ -128,21 +127,15 @@ async function onEvent({ tabId }, method, params) {
 async function attach(tabId) {
   if (attached.has(tabId)) return;
   attached.add(tabId);
-  try {
-    await chrome.debugger.attach({ tabId }, PROTOCOL);
-  } catch (e) {
-    // Service worker khởi động lại khi debugger của chính extension vẫn còn gắn: dùng tiếp.
-    if (!/already attached/i.test(e.message)) {
-      attached.delete(tabId);
-      console.warn("[api-rec] không gắn được tab", tabId, e.message);
-      return;
-    }
+  if (!(await acquireDebugger(tabId, OWNER))) {
+    attached.delete(tabId);
+    return;
   }
   try {
     await send(tabId, "Network.enable", { maxPostDataSize: 65536 });
   } catch (e) {
     attached.delete(tabId);
-    await chrome.debugger.detach({ tabId }).catch(() => {});
+    await releaseDebugger(tabId, OWNER);
     console.warn("[api-rec] Network.enable lỗi", tabId, e.message);
     return;
   }
@@ -161,7 +154,14 @@ async function detachAll() {
   const tabs = [...attached];
   attached.clear();
   pending.clear();
-  await Promise.all(tabs.map((tabId) => chrome.debugger.detach({ tabId }).catch(() => {})));
+  // Tab live còn được leave-guard giữ thì debugger vẫn gắn; chỉ tắt Network để thôi ghi.
+  await Promise.all(
+    tabs.map(async (tabId) => {
+      await send(tabId, "Network.disable").catch(() => {});
+      await send(tabId, "Debugger.disable").catch(() => {});
+      await releaseDebugger(tabId, OWNER);
+    })
+  );
 }
 
 async function attachShopeeTabs() {
